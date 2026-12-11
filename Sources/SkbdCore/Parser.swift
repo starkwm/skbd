@@ -1,4 +1,4 @@
-public class Parser {
+class Parser {
   private let lexer: Lexer
 
   private var current: Token
@@ -8,13 +8,13 @@ public class Parser {
 
   private let containsNullCharacter: Bool
 
-  public init(with buffer: String) {
+  init(with buffer: String) {
     containsNullCharacter = buffer.unicodeScalars.contains("\0")
     lexer = Lexer(with: buffer)
     current = lexer.getToken()
   }
 
-  public func parse() -> Result<Configuration, ParserError> {
+  func parse() -> Result<Configuration, ParserError> {
     guard !containsNullCharacter else {
       return .failure(.unexpectedNullCharacter)
     }

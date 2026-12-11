@@ -1,7 +1,7 @@
 import Foundation
 
-public enum ConfigurationLoader {
-  public static func load(from url: URL) throws -> String {
+enum ConfigurationLoader {
+  static func load(from url: URL) throws -> String {
     let resolvedURL = url.resolvingSymlinksInPath()
     let values = try resolvedURL.resourceValues(forKeys: [.isDirectoryKey])
 
@@ -12,7 +12,7 @@ public enum ConfigurationLoader {
     return try String(contentsOf: resolvedURL, encoding: .utf8)
   }
 
-  public static func regularFiles(in url: URL) throws -> [URL] {
+  static func regularFiles(in url: URL) throws -> [URL] {
     let entries = try FileManager.default.contentsOfDirectory(
       at: url,
       includingPropertiesForKeys: [.isRegularFileKey],

@@ -1,7 +1,7 @@
 import Carbon
 import Foundation
 
-public struct HotKey {
+struct HotKey {
   // Commands launch on a serial queue so the event tap callback returns without waiting on
   // process creation, and commands still start in the order their shortcuts were pressed.
   private static let launchQueue = DispatchQueue(
