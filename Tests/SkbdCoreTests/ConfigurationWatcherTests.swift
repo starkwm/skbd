@@ -85,13 +85,11 @@ struct ConfigurationWatcherTests {
   func releaseImmediatelyAfterStart() async {
     // A dispatch trap would end the test runner, so exercise teardown in a child process.
     await #expect(processExitsWith: .success) {
-      let directory = FileManager.default.temporaryDirectory
-        .appendingPathComponent(UUID().uuidString)
-      let file = directory.appendingPathComponent("skbdrc")
-
-      try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-      try "cmd - a: echo a".write(to: file, atomically: true, encoding: .utf8)
+      let directory = try temporaryDirectory()
       defer { try? FileManager.default.removeItem(at: directory) }
+
+      let file = directory.appendingPathComponent("skbdrc")
+      try "cmd - a: echo a".write(to: file, atomically: true, encoding: .utf8)
 
       let baseline = try openDescriptorCount()
 
@@ -172,14 +170,6 @@ private final class ChangeCounter: @unchecked Sendable {
 
     try await settle()
   }
-}
-
-private func temporaryDirectory() throws -> URL {
-  let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-
-  try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
-
-  return url
 }
 
 private func openDescriptorCount() throws -> Int {

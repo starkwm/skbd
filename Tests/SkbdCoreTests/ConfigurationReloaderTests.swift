@@ -54,8 +54,7 @@ struct ConfigurationReloaderTests {
 
   @Test("Keeps the last valid binding after a bad edit and applies the correction")
   func recoverAfterBadEdit() async throws {
-    let directory = URL.temporaryDirectory.appending(path: UUID().uuidString)
-    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: false)
+    let directory = try temporaryDirectory()
     defer { try? FileManager.default.removeItem(at: directory) }
 
     let file = directory.appending(path: "skbdrc")
