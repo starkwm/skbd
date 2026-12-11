@@ -11,7 +11,7 @@ public final class ConfigurationReloader: @unchecked Sendable {
     }
 
     do {
-      return try Parser(with: input).parse().get()
+      return try Parser(with: input).parse()
     } catch {
       throw ConfigurationReloaderError.parseFailed(error)
     }
