@@ -69,12 +69,6 @@ public struct HotKey {
   }
 }
 
-extension HotKey: CustomStringConvertible {
-  public var description: String {
-    "<HotKey flags: \(modifierFlags), key: \(KeyCodes.key(for: Int(key)))>"
-  }
-}
-
 enum HotKeyResult {
   case passthrough
   case consumed

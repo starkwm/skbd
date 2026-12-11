@@ -58,11 +58,4 @@ struct HotKeyTests {
     #expect(!binding.matches(HotKey(modifierFlags: .cmd, key: 1)))
     #expect(!binding.matches(HotKey(modifierFlags: .alt, key: 0)))
   }
-
-  @Test("Describe a shortcut")
-  func description() {
-    let hotKey = HotKey(modifierFlags: [.cmd, .shift], key: UInt32(kVK_Return))
-
-    #expect(hotKey.description == "<HotKey flags: <ModifierFlags cmd|shift>, key: return>")
-  }
 }

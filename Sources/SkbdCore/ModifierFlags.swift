@@ -105,17 +105,3 @@ struct ModifierFlags: OptionSet, Hashable {
     }
   }
 }
-
-extension ModifierFlags: CustomStringConvertible {
-  var description: String {
-    guard !isEmpty else { return "<ModifierFlags none>" }
-
-    let aliases: Set<String> = ["meh", "hyper", "opt", "lopt", "ropt"]
-
-    let flags = Self.names.compactMap { (name, flag) in
-      contains(flag) && !aliases.contains(name) ? name : nil
-    }
-
-    return "<ModifierFlags \(flags.joined(separator: "|"))>"
-  }
-}

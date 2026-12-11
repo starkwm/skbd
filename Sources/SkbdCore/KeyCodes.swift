@@ -94,26 +94,8 @@ struct KeyCodes {
     return keys
   }()
 
-  private static let reverseKeys: [Int: String] = {
-    var keys = [Int: String]()
-
-    for (name, (code, _)) in specialKeys {
-      keys[code] = name
-    }
-
-    for (name, code) in keyMap {
-      keys[code] = name
-    }
-
-    return keys
-  }()
-
   static func keyCode(for key: String) -> Int? {
     specialKeys[key]?.0 ?? keyMap[key]
-  }
-
-  static func key(for code: Int) -> String {
-    reverseKeys[code] ?? "unknown"
   }
 
   private static func keyboardLayout() -> UnsafePointer<UCKeyboardLayout>? {

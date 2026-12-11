@@ -162,43 +162,4 @@ struct ModifierFlagsTests {
       #expect(!ModifierFlags.matches(binding, event))
     }
   }
-
-  @Test("description: no modifiers")
-  func emptyDescription() {
-    #expect(ModifierFlags().description == "<ModifierFlags none>")
-  }
-
-  @Test("description: single modifier")
-  func singleDescription() {
-    let mods: [(ModifierFlags, String)] = [
-      (.lalt, "<ModifierFlags lalt>"),
-      (.ralt, "<ModifierFlags ralt>"),
-      (.lcmd, "<ModifierFlags lcmd>"),
-      (.rcmd, "<ModifierFlags rcmd>"),
-      (.lctrl, "<ModifierFlags lctrl>"),
-      (.rctrl, "<ModifierFlags rctrl>"),
-      (.lshift, "<ModifierFlags lshift>"),
-      (.rshift, "<ModifierFlags rshift>"),
-      (.fn, "<ModifierFlags fn>"),
-    ]
-
-    for (modifiers, description) in mods {
-      #expect(modifiers.description == description)
-    }
-  }
-
-  @Test("description: multiple modifiers")
-  func combinedDescription() {
-    let mods: [(ModifierFlags, String)] = [
-      ([.lalt, .ralt], "<ModifierFlags lalt|ralt>"),
-      ([.shift, .ralt], "<ModifierFlags ralt|shift>"),
-      ([.alt, .ctrl, .shift], "<ModifierFlags alt|ctrl|shift>"),
-      ([.alt, .cmd, .ctrl, .shift], "<ModifierFlags alt|cmd|ctrl|shift>"),
-      ([.rshift, .alt, .lctrl], "<ModifierFlags alt|lctrl|rshift>"),
-    ]
-
-    for (modifiers, description) in mods {
-      #expect(modifiers.description == description)
-    }
-  }
 }
