@@ -12,7 +12,6 @@ public enum ParserError: Error, Equatable {
   case expectedStringLiteral
   case invalidDirective
   case unexpectedNullCharacter
-  case unexpectedError
 }
 
 extension ParserError: CustomStringConvertible {
@@ -44,8 +43,6 @@ extension ParserError: CustomStringConvertible {
       return "invalid directive"
     case .unexpectedNullCharacter:
       return "unexpected NUL character"
-    case .unexpectedError:
-      return "unexpected parser error"
     }
   }
 }

@@ -15,7 +15,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 3)
     #expect(configuration.blockList.isEmpty)
@@ -43,7 +43,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 3)
     #expect(configuration.blockList.isEmpty)
@@ -70,7 +70,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 2)
 
@@ -99,7 +99,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     let expectedKeys = [
       kVK_ANSI_Grave,
@@ -131,7 +131,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 3)
     #expect(configuration.blockList.isEmpty)
@@ -157,7 +157,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 1)
     #expect(configuration.blockList.isEmpty)
@@ -176,7 +176,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 1)
     #expect(configuration.blockList.isEmpty)
@@ -205,7 +205,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 2)
     #expect(configuration.blockList == ["Finder"])
@@ -233,7 +233,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 2)
     #expect(configuration.blockList.isEmpty)
@@ -261,7 +261,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.isEmpty)
     #expect(configuration.blockList == ["process1", "process2", "process3"])
@@ -279,7 +279,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 1)
     #expect(configuration.blockList == ["Safari", "Terminal"])
@@ -299,7 +299,7 @@ struct ParserTests {
 
     let parser = Parser(with: input)
 
-    let configuration = try parser.parse().get()
+    let configuration = try parser.parse()
 
     #expect(configuration.hotKeys.count == 3)
     #expect(configuration.blockList.isEmpty)
@@ -324,7 +324,7 @@ struct ParserTests {
     let parser = Parser(with: "\(key): echo unmapped")
 
     #expect(throws: ParserError.invalidKey) {
-      try parser.parse().get()
+      try parser.parse()
     }
   }
 
@@ -354,7 +354,7 @@ struct ParserTests {
     let parser = Parser(with: input)
 
     #expect(throws: error) {
-      try parser.parse().get()
+      try parser.parse()
     }
   }
 }
