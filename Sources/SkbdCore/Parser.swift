@@ -35,8 +35,8 @@ class Parser {
   private func parseHotKey() throws(ParserError) -> HotKey {
     var hotKey = HotKey()
 
-    if match(.modifier) {
-      hotKey.modifierFlags = try parseModifier()
+    if check(.modifier) {
+      hotKey.modifierFlags = try parseModifiers()
     }
 
     guard hotKey.modifierFlags.isEmpty || match(.dash) else {
@@ -91,16 +91,17 @@ class Parser {
     return blockList
   }
 
-  private func parseModifier() throws(ParserError) -> ModifierFlags {
-    guard let modifier = previous?.text else { throw ParserError.invalidModifierLiteral }
-    guard let value = ModifierFlags.get(modifier) else { throw ParserError.invalidModifierLiteral }
+  private func parseModifiers() throws(ParserError) -> ModifierFlags {
+    var flags: ModifierFlags = []
 
-    var flags = value
+    repeat {
+      guard match(.modifier), let name = previous?.text, let modifier = ModifierFlags.get(name)
+      else {
+        throw ParserError.invalidModifierLiteral
+      }
 
-    if match(.plus) {
-      advance()
-      flags.insert(try parseModifier())
-    }
+      flags.insert(modifier)
+    } while match(.plus)
 
     return flags
   }

@@ -338,6 +338,8 @@ struct ParserTests {
       (".blocklist [\"Terminal\"", .expectedRightBracket),
       (".blocklist [Terminal]", .expectedStringLiteral),
       (".blocklist Terminal", .expectedLeftBracketAfterDirective),
+      ("ctrl +", .invalidModifierLiteral),
+      ("ctrl + \"shift\" - space: echo hello", .invalidModifierLiteral),
       ("ctrl + invalidmod - space: echo hello", .invalidModifierLiteral),
       ("ctrl + shift - 0xGG: echo hello", .invalidKeyHex),
       ("ctrl + shift - foo: echo hello", .invalidKeyLiteral),
