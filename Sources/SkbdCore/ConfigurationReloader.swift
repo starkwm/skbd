@@ -1,7 +1,7 @@
 import Foundation
 
 public final class ConfigurationReloader: @unchecked Sendable {
-  public static func load(from url: URL) throws -> Configuration {
+  public static func load(from url: URL) throws(ConfigurationReloaderError) -> Configuration {
     let input: String
 
     do {
@@ -46,10 +46,8 @@ public final class ConfigurationReloader: @unchecked Sendable {
       let configuration = try Self.load(from: url)
 
       onReload(configuration)
-    } catch let error as ConfigurationReloaderError {
-      onError(error.description)
     } catch {
-      onError(error.localizedDescription)
+      onError(error.description)
     }
   }
 }
