@@ -64,12 +64,8 @@ do {
   withExtendedLifetime((terminationSignalSources, reloader)) {
     CFRunLoopRun()
   }
-} catch let error as ConfigurationReloaderError {
-  fputs("\(error.description)\n", stderr)
-  fflush(stderr)
-  exit(EXIT_FAILURE)
 } catch {
-  fputs("\(error.localizedDescription)\n", stderr)
+  fputs("\(error.description)\n", stderr)
   fflush(stderr)
   exit(EXIT_FAILURE)
 }
