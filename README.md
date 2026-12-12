@@ -1,6 +1,6 @@
 # skbd
 
-Stark Key Bind Daemon for macOS.
+Keyboard shortcut daemon for macOS.
 
 `skbd` binds keyboard shortcuts to shell commands. Configure modifiers, pass key presses through to applications, and disable shortcuts for selected applications. Configuration changes reload automatically.
 
