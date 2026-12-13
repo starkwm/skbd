@@ -1,3 +1,7 @@
+<p align="center">
+    <img src="docs/skbd-banner.png" alt="skbd" width="600">
+</p>
+
 # skbd
 
 Keyboard shortcut daemon for macOS.
