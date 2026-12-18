@@ -6,9 +6,27 @@ public final class EventTapManager: @unchecked Sendable {
   private var runLoopSource: CFRunLoopSource?
 
   private var configuration: Configuration
+  private let frontmostApplication: () -> String?
+  private let executeHotKey: (HotKey) -> Void
 
-  public init(configuration: Configuration) {
+  public convenience init(configuration: Configuration) {
+    self.init(
+      configuration: configuration,
+      frontmostApplication: { NSWorkspace.shared.frontmostApplication?.localizedName },
+      executeHotKey: { $0.execute() }
+    )
+  }
+
+  init(
+    configuration: Configuration,
+    frontmostApplication: @escaping () -> String? = {
+      NSWorkspace.shared.frontmostApplication?.localizedName
+    },
+    executeHotKey: @escaping (HotKey) -> Void = { $0.execute() }
+  ) {
     self.configuration = configuration
+    self.frontmostApplication = frontmostApplication
+    self.executeHotKey = executeHotKey
   }
 
   deinit {
@@ -81,7 +99,7 @@ public final class EventTapManager: @unchecked Sendable {
 
       if isFrontmostApplicationBlocked() { return event }
 
-      hotKey.execute()
+      executeHotKey(hotKey)
 
       return hotKey.passthrough ? event : nil
     default:
@@ -96,7 +114,7 @@ public final class EventTapManager: @unchecked Sendable {
   private func isFrontmostApplicationBlocked() -> Bool {
     guard !configuration.blockList.isEmpty else { return false }
 
-    guard let processName = NSWorkspace.shared.frontmostApplication?.localizedName else {
+    guard let processName = frontmostApplication() else {
       return false
     }
 
