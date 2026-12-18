@@ -1,76 +1,96 @@
-class Parser {
+struct Parser {
+  static func parse(_ buffer: String) throws(ParserError) -> Configuration {
+    guard !buffer.unicodeScalars.contains("\0") else {
+      throw .unexpectedNullCharacter
+    }
+
+    var parser = Parser(buffer: buffer)
+
+    return try parser.parseConfiguration()
+  }
+
   private let lexer: Lexer
-
   private var current: Token
-  private var previous: Token?
 
-  private var atEnd: Bool { current.type == .endOfStream }
-
-  private let containsNullCharacter: Bool
-
-  init(with buffer: String) {
-    containsNullCharacter = buffer.unicodeScalars.contains("\0")
+  private init(buffer: String) {
     lexer = Lexer(with: buffer)
     current = lexer.getToken()
   }
 
-  func parse() throws(ParserError) -> Configuration {
-    guard !containsNullCharacter else {
-      throw ParserError.unexpectedNullCharacter
-    }
-
+  private mutating func parseConfiguration() throws(ParserError) -> Configuration {
     var configuration = Configuration()
-    while !atEnd {
-      if check(.directive) {
-        configuration.blockList = try parseBlocklist()
-      } else if check(.modifier, .key, .keyHex, .literal, .dash, .beginList, .endList) {
+
+    while true {
+      switch current {
+      case .endOfStream:
+        return configuration
+      case .directive(let name):
+        advance()
+        configuration.blockList = try parseBlocklist(directive: name)
+      case .modifier, .key, .keyHex, .literal, .dash, .beginList, .endList:
         configuration.hotKeys.append(try parseHotKey())
-      } else {
-        throw ParserError.expectedModifierOrKey
+      default:
+        throw .expectedModifierOrKey
       }
     }
-    return configuration
   }
 
-  private func parseHotKey() throws(ParserError) -> HotKey {
+  private mutating func parseHotKey() throws(ParserError) -> HotKey {
     var modifierFlags: ModifierFlags = []
 
-    if check(.modifier) {
+    if case .modifier = current {
       modifierFlags = try parseModifiers()
-    }
 
-    guard modifierFlags.isEmpty || match(.dash) else {
-      throw ParserError.expectedDashAfterModifier
+      guard case .dash = current else {
+        throw .expectedDashAfterModifier
+      }
+
+      advance()
     }
 
     let key: UInt32
 
-    if match(.key) {
-      key = try parseKey()
-    } else if match(.keyHex) {
-      key = try parseKeyHex()
-    } else if match(.literal) {
-      let (literalKey, implicitModifiers) = try parseKeyLiteral()
-
-      key = literalKey
+    switch current {
+    case .key(let name):
+      advance()
+      key = try keyCode(for: name)
+    case .dash:
+      advance()
+      key = try keyCode(for: "-")
+    case .beginList:
+      advance()
+      key = try keyCode(for: "[")
+    case .endList:
+      advance()
+      key = try keyCode(for: "]")
+    case .keyHex(let hex):
+      advance()
+      guard let code = UInt32(hex, radix: 16) else { throw .invalidKeyHex }
+      key = code
+    case .literal(let code, let implicitModifiers):
+      advance()
+      key = code
       modifierFlags.insert(implicitModifiers)
-    } else if match(.dash, .beginList, .endList) {
-      key = try parseSyntaxKey()
-    } else {
-      throw ParserError.invalidKeyLiteral
+    default:
+      throw .invalidKeyLiteral
     }
 
     let command: String
     let passthrough: Bool
 
-    if match(.command) {
-      command = try parseCommand()
+    switch current {
+    case .command(let text):
+      advance()
+      guard !text.isEmpty else { throw .invalidCommand }
+      command = text
       passthrough = false
-    } else if match(.arrow) {
-      command = try parseCommand()
+    case .arrow(let text):
+      advance()
+      guard !text.isEmpty else { throw .invalidCommand }
+      command = text
       passthrough = true
-    } else {
-      throw ParserError.expectedCommandAfterKey
+    default:
+      throw .expectedCommandAfterKey
     }
 
     return HotKey(
@@ -81,109 +101,58 @@ class Parser {
     )
   }
 
-  private func parseBlocklist() throws(ParserError) -> [String] {
+  private mutating func parseBlocklist(directive: String) throws(ParserError) -> [String] {
+    guard directive == ".blocklist" else { throw .invalidDirective }
+    guard case .beginList = current else { throw .expectedLeftBracketAfterDirective }
+
     advance()
-
-    guard previous?.text == ".blocklist" else { throw ParserError.invalidDirective }
-
-    guard match(.beginList) else { throw ParserError.expectedLeftBracketAfterDirective }
 
     var blockList: [String] = []
 
-    while !check(.endList) && !atEnd {
-      guard match(.string) else { throw ParserError.expectedStringLiteral }
-      guard let processName = previous?.text else { throw ParserError.expectedStringLiteral }
-
-      blockList.append(processName)
+    while true {
+      switch current {
+      case .endList:
+        advance()
+        return blockList
+      case .endOfStream:
+        throw .expectedRightBracket
+      case .string(let processName):
+        advance()
+        blockList.append(processName)
+      default:
+        throw .expectedStringLiteral
+      }
     }
-
-    guard match(.endList) else { throw ParserError.expectedRightBracket }
-
-    return blockList
   }
 
-  private func parseModifiers() throws(ParserError) -> ModifierFlags {
+  private mutating func parseModifiers() throws(ParserError) -> ModifierFlags {
     var flags: ModifierFlags = []
 
-    repeat {
-      guard match(.modifier), let name = previous?.text, let modifier = ModifierFlags.get(name)
-      else {
-        throw ParserError.invalidModifierLiteral
+    while true {
+      guard case .modifier(let modifier) = current else {
+        throw .invalidModifierLiteral
       }
 
+      advance()
       flags.insert(modifier)
-    } while match(.plus)
 
-    return flags
-  }
-
-  private func parseKey() throws(ParserError) -> UInt32 {
-    guard let key = previous?.text else { throw ParserError.invalidKey }
-
-    guard let keyCode = KeyCodes.keyCode(for: key) else {
-      throw ParserError.invalidKey
-    }
-
-    return UInt32(keyCode)
-  }
-
-  private func parseKeyHex() throws(ParserError) -> UInt32 {
-    guard let key = previous?.text else { throw ParserError.invalidKeyHex }
-    guard let keyCode = UInt32(key, radix: 16) else { throw ParserError.invalidKeyHex }
-
-    return keyCode
-  }
-
-  private func parseKeyLiteral() throws(ParserError) -> (UInt32, ModifierFlags) {
-    guard let key = previous?.text else { throw ParserError.invalidKeyLiteral }
-
-    guard let (code, requiresFn) = KeyCodes.specialKeys[key] else {
-      throw ParserError.invalidKeyLiteral
-    }
-
-    return (UInt32(code), requiresFn ? .fn : [])
-  }
-
-  private func parseSyntaxKey() throws(ParserError) -> UInt32 {
-    let key =
-      switch previous?.type {
-      case .dash: "-"
-      case .beginList: "["
-      case .endList: "]"
-      default: throw ParserError.invalidKey
+      guard case .plus = current else {
+        return flags
       }
 
-    guard let keyCode = KeyCodes.keyCode(for: key) else {
-      throw ParserError.invalidKey
+      advance()
     }
-
-    return UInt32(keyCode)
   }
 
-  private func parseCommand() throws(ParserError) -> String {
-    guard let command = previous?.text, !command.isEmpty else {
-      throw ParserError.invalidCommand
+  private func keyCode(for key: String) throws(ParserError) -> UInt32 {
+    guard let code = KeyCodes.keyCode(for: key) else {
+      throw .invalidKey
     }
 
-    return command
+    return UInt32(code)
   }
 
-  private func advance() {
-    previous = current
+  private mutating func advance() {
     current = lexer.getToken()
-  }
-
-  private func check(_ types: TokenType...) -> Bool {
-    guard !atEnd else { return false }
-
-    return types.contains(current.type)
-  }
-
-  private func match(_ types: TokenType...) -> Bool {
-    guard !atEnd && types.contains(current.type) else { return false }
-
-    advance()
-
-    return true
   }
 }

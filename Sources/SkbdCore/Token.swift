@@ -1,21 +1,16 @@
-struct Token {
-  var type: TokenType
-  var text: String?
-}
-
-enum TokenType {
-  case modifier
-  case key
-  case keyHex
-  case literal
-  case command
-  case arrow
+enum Token {
+  case modifier(ModifierFlags)
+  case key(String)
+  case keyHex(String)
+  case literal(UInt32, ModifierFlags)
+  case command(String)
+  case arrow(String)
   case plus
   case dash
-  case directive
+  case directive(String)
   case beginList
   case endList
-  case string
-  case unknown
+  case string(String)
+  case unknown(String)
   case endOfStream
 }

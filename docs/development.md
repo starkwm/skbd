@@ -23,7 +23,7 @@ See [getting started](getting-started.md) for build requirements, output locatio
 
 Keep setup, execution, and assertions in separate statement groups. Place static members before instance members, initializers before instance methods, and private methods after public and internal methods. Keep conformance extensions below the main type.
 
-Parser tests use configuration text so they exercise the lexer too. Lexer tests check the complete token list. Command tests check output from the launched shell. Avoid changing process environment variables in tests because the suite runs in parallel.
+Parser tests use configuration text so they exercise the lexer too. Command tests check output from the launched shell. Avoid changing process environment variables in tests because the suite runs in parallel.
 
 `HotKey.matches` compares a binding against an event. Matching is directional. A generic `cmd` binding accepts `lcmd` events, but an `lcmd` binding requires the left modifier flag.
 

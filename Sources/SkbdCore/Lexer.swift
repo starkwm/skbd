@@ -12,82 +12,60 @@ final class Lexer {
   }
 
   func getToken() -> Token {
-    skipWhitespace()
+    advanceWhile(\.isWhitespace)
 
     while current == "#" {
-      skipComment()
-      skipWhitespace()
+      advanceWhile { !$0.isNewline }
+      advanceWhile(\.isWhitespace)
     }
 
     if atEnd {
-      return Token(type: .endOfStream)
+      return .endOfStream
     }
-
-    var token = Token(type: .unknown)
 
     switch current {
     case ":":
       advance()
-
-      token.type = .command
-      token.text = readCommandAfterSeparator()
+      return .command(readCommandAfterSeparator())
     case "+":
-      token.type = .plus
       advance()
+      return .plus
     case "-":
       if peek() == ">" {
         advance(by: 2)
-
-        token.type = .arrow
-        token.text = readCommandAfterSeparator()
-      } else {
-        token.type = .dash
-        advance()
+        return .arrow(readCommandAfterSeparator())
       }
+
+      advance()
+      return .dash
     case "[":
-      token.type = .beginList
       advance()
+      return .beginList
     case "]":
-      token.type = .endList
       advance()
+      return .endList
     case "\"":
-      token.type = .string
-      token.text = readString()
+      return .string(readString())
     case ".":
       if peek().isLetter {
-        token.text = readDirective()
-        token.type = .directive
-      } else {
-        token.type = .key
-        token.text = String(current)
-        advance()
+        return .directive(readWhile { $0 == "." || $0.isLetter || $0.isNumber })
       }
+
+      return consumeSingleCharacter(as: Token.key)
     case ",", "`", "=", "'", ";", "\\", "/":
-      token.type = .key
-      token.text = String(current)
-      advance()
+      return consumeSingleCharacter(as: Token.key)
     case _ where current.isNumber:
       if current == "0" && peek() == "x" {
         advance(by: 2)
-
-        token.type = .keyHex
-        token.text = readKeyHex()
-      } else {
-        token.type = .key
-        token.text = String(current)
-        advance()
+        return .keyHex(readWhile(\.isHexDigit))
       }
+
+      return consumeSingleCharacter(as: Token.key)
     case _ where current.isLetter:
-      let identifier = readIdentifier()
-
-      token.text = identifier
-      token.type = tokenType(for: identifier)
+      return token(for: readWhile { $0.isLetter || $0.isNumber })
     default:
-      token.text = String(current)
-      advance()
+      return consumeSingleCharacter(as: Token.unknown)
     }
-
-    return token
   }
 
   private func advance(by n: Int = 1) {
@@ -95,22 +73,30 @@ final class Lexer {
     current = position < buffer.endIndex ? buffer[position] : "\0"
   }
 
+  private func advanceWhile(_ predicate: (Character) -> Bool) {
+    while !atEnd && predicate(current) {
+      advance()
+    }
+  }
+
+  private func readWhile(_ predicate: (Character) -> Bool) -> String {
+    let start = position
+    advanceWhile(predicate)
+
+    return String(buffer[start..<position])
+  }
+
+  private func consumeSingleCharacter(as makeToken: (String) -> Token) -> Token {
+    let text = String(current)
+    advance()
+
+    return makeToken(text)
+  }
+
   private func peek() -> Character {
     let nextIndex = buffer.index(after: position)
 
     return nextIndex < buffer.endIndex ? buffer[nextIndex] : "\0"
-  }
-
-  private func skipWhitespace() {
-    while !atEnd && current.isWhitespace {
-      advance()
-    }
-  }
-
-  private func skipComment() {
-    while !atEnd && !current.isNewline {
-      advance()
-    }
   }
 
   private func readCommand() -> String {
@@ -128,9 +114,7 @@ final class Lexer {
   }
 
   private func readCommandAfterSeparator() -> String {
-    while !atEnd && current.isWhitespace && !current.isNewline {
-      advance()
-    }
+    advanceWhile { $0.isWhitespace && !$0.isNewline }
 
     guard !atEnd && current.isNewline else {
       return readCommand()
@@ -146,38 +130,10 @@ final class Lexer {
     return indented ? readCommand() : ""
   }
 
-  private func readIdentifier() -> String {
-    let start = position
-
-    advance()
-
-    while !atEnd && (current.isLetter || current.isNumber) {
-      advance()
-    }
-
-    return String(buffer[start..<position])
-  }
-
-  private func readKeyHex() -> String {
-    let start = position
-
-    while !atEnd && current.isHexDigit {
-      advance()
-    }
-
-    return String(buffer[start..<position])
-  }
-
   private func readString() -> String {
     advance()
 
-    let start = position
-
-    while !atEnd && current != "\"" {
-      advance()
-    }
-
-    let result = String(buffer[start..<position])
+    let result = readWhile { $0 != "\"" }
 
     if !atEnd {
       advance()
@@ -186,29 +142,19 @@ final class Lexer {
     return result
   }
 
-  private func readDirective() -> String {
-    let start = position
-
-    while !atEnd && (current == "." || current.isLetter || current.isNumber) {
-      advance()
-    }
-
-    return String(buffer[start..<position])
-  }
-
-  private func tokenType(for identifier: String) -> TokenType {
+  private func token(for identifier: String) -> Token {
     if identifier.count == 1 {
-      return .key
+      return .key(identifier)
     }
 
-    if ModifierFlags.get(identifier) != nil {
-      return .modifier
+    if let modifier = ModifierFlags.get(identifier) {
+      return .modifier(modifier)
     }
 
-    if KeyCodes.specialKeys[identifier] != nil {
-      return .literal
+    if let (code, requiresFn) = KeyCodes.specialKeys[identifier] {
+      return .literal(UInt32(code), requiresFn ? .fn : [])
     }
 
-    return .unknown
+    return .unknown(identifier)
   }
 }

@@ -5,35 +5,53 @@ import Testing
 
 @Suite("Parser")
 struct ParserTests {
-  @Test("parse(): key")
+  @Test("Empty and comment-only input produces an empty configuration")
+  func emptyAndComments() throws {
+    let empty = try Parser.parse("")
+    #expect(empty.hotKeys.isEmpty)
+    #expect(empty.blockList.isEmpty)
+
+    let comments = try Parser.parse(
+      String(repeating: "# comment\n", count: 10_000) + "a: echo hello"
+    )
+    #expect(comments.hotKeys.count == 1)
+    #expect(comments.hotKeys[0].key == kVK_ANSI_A)
+    #expect(comments.hotKeys[0].command == "echo hello")
+  }
+
+  @Test("Keys without modifiers")
   func parseKey() throws {
     let input = """
       space: echo "space"
       a: echo "a"
       0x31: echo "space hex"
+      -: echo "minus"
+      [: echo "left bracket"
+      ]: echo "right bracket"
       """
 
-    let parser = Parser(with: input)
+    let configuration = try Parser.parse(input)
 
-    let configuration = try parser.parse()
-
-    #expect(configuration.hotKeys.count == 3)
+    #expect(configuration.hotKeys.count == 6)
     #expect(configuration.blockList.isEmpty)
 
-    #expect(configuration.hotKeys[0].key == 49)
-    #expect(configuration.hotKeys[0].modifierFlags == [])
-    #expect(configuration.hotKeys[0].command == "echo \"space\"")
+    let expected: [(Int, String)] = [
+      (kVK_Space, "echo \"space\""),
+      (kVK_ANSI_A, "echo \"a\""),
+      (0x31, "echo \"space hex\""),
+      (kVK_ANSI_Minus, "echo \"minus\""),
+      (kVK_ANSI_LeftBracket, "echo \"left bracket\""),
+      (kVK_ANSI_RightBracket, "echo \"right bracket\""),
+    ]
 
-    #expect(configuration.hotKeys[1].key == 0)
-    #expect(configuration.hotKeys[1].modifierFlags == [])
-    #expect(configuration.hotKeys[1].command == "echo \"a\"")
-
-    #expect(configuration.hotKeys[2].key == 0x31)
-    #expect(configuration.hotKeys[2].modifierFlags == [])
-    #expect(configuration.hotKeys[2].command == "echo \"space hex\"")
+    for (hotKey, (expectedKey, expectedCommand)) in zip(configuration.hotKeys, expected) {
+      #expect(hotKey.key == expectedKey)
+      #expect(hotKey.modifierFlags == [])
+      #expect(hotKey.command == expectedCommand)
+    }
   }
 
-  @Test("parse(): single modifier")
+  @Test("Single modifier bindings")
   func parseSingleModifier() throws {
     let input = """
       lctrl - space: echo "space"
@@ -41,9 +59,7 @@ struct ParserTests {
       alt - 0x31: echo "space hex"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 3)
     #expect(configuration.blockList.isEmpty)
@@ -61,16 +77,14 @@ struct ParserTests {
     #expect(configuration.hotKeys[2].command == "echo \"space hex\"")
   }
 
-  @Test("parse(): comma and period keys")
+  @Test("Comma and period keys")
   func parseCommaAndPeriodKeys() throws {
     let input = """
       cmd - ,: echo "comma"
       cmd - .: echo "period"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 2)
 
@@ -83,7 +97,7 @@ struct ParserTests {
     #expect(configuration.hotKeys[1].command == "echo \"period\"")
   }
 
-  @Test("parse(): symbol keys")
+  @Test("Symbol keys")
   func parseSymbolKeys() throws {
     let input = """
       cmd - `: echo "backtick"
@@ -97,9 +111,7 @@ struct ParserTests {
       cmd - /: echo "slash"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     let expectedKeys = [
       kVK_ANSI_Grave,
@@ -121,19 +133,19 @@ struct ParserTests {
     }
   }
 
-  @Test("parse(): multiple modifiers")
+  @Test("Multiple and composite modifiers")
   func parseMultipleModifiers() throws {
     let input = """
       lctrl + lshift - space: echo "space"
       rcmd + lcmd + rshift - a: echo "a"
       fn + alt - 0x31: echo "space hex"
+      meh - 5: echo "meh"
+      hyper - b: echo "hyper"
       """
 
-    let parser = Parser(with: input)
+    let configuration = try Parser.parse(input)
 
-    let configuration = try parser.parse()
-
-    #expect(configuration.hotKeys.count == 3)
+    #expect(configuration.hotKeys.count == 5)
     #expect(configuration.blockList.isEmpty)
 
     #expect(configuration.hotKeys[0].key == kVK_Space)
@@ -147,17 +159,23 @@ struct ParserTests {
     #expect(configuration.hotKeys[2].key == kVK_Space)
     #expect(configuration.hotKeys[2].modifierFlags == [.fn, .alt])
     #expect(configuration.hotKeys[2].command == "echo \"space hex\"")
+
+    #expect(configuration.hotKeys[3].key == kVK_ANSI_5)
+    #expect(configuration.hotKeys[3].modifierFlags == [.alt, .ctrl, .shift])
+    #expect(configuration.hotKeys[3].command == "echo \"meh\"")
+
+    #expect(configuration.hotKeys[4].key == kVK_ANSI_B)
+    #expect(configuration.hotKeys[4].modifierFlags == [.alt, .cmd, .ctrl, .shift])
+    #expect(configuration.hotKeys[4].command == "echo \"hyper\"")
   }
 
-  @Test("parse(): key with implicit fn modifier")
+  @Test("Named keys with implicit fn modifier")
   func implicitFn() throws {
     let input = """
       lctrl - up: echo "lctrl + up"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 1)
     #expect(configuration.blockList.isEmpty)
@@ -167,16 +185,14 @@ struct ParserTests {
     #expect(configuration.hotKeys[0].command == "echo \"lctrl + up\"")
   }
 
-  @Test("parse(): command with multiple lines")
+  @Test("Backslash-continued multiline command")
   func multilineCommand() throws {
     let input = """
       lctrl - up: echo \\
       "lctrl + up"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 1)
     #expect(configuration.blockList.isEmpty)
@@ -191,7 +207,7 @@ struct ParserTests {
     )
   }
 
-  @Test("parse(): indented command on the following line")
+  @Test("Indented command on the following line")
   func commandOnFollowingLine() throws {
     let input = """
       cmd - a:
@@ -203,9 +219,7 @@ struct ParserTests {
       .blocklist ["Finder"]
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 2)
     #expect(configuration.blockList == ["Finder"])
@@ -224,16 +238,14 @@ struct ParserTests {
     #expect(configuration.hotKeys[1].passthrough == true)
   }
 
-  @Test("parse(): passthrough arrow")
+  @Test("Passthrough arrow")
   func passthrough() throws {
     let input = """
       lctrl - space-> echo "space passthrough"
       rcmd - a: echo "a consumed"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 2)
     #expect(configuration.blockList.isEmpty)
@@ -249,47 +261,29 @@ struct ParserTests {
     #expect(configuration.hotKeys[1].passthrough == false)
   }
 
-  @Test("parseBlocklist(): process names")
+  @Test("Blocklist with hotkeys and last-directive-wins replacement")
   func parseBlocklist() throws {
-    let input = """
-      .blocklist [
-        "process1"
-        "process2"
-        "process3"
-      ]
-      """
-
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
-
-    #expect(configuration.hotKeys.isEmpty)
-    #expect(configuration.blockList == ["process1", "process2", "process3"])
-  }
-
-  @Test("parseBlocklist(): with hotkeys")
-  func parseBlocklistWithHotkeys() throws {
     let input = """
       .blocklist [
         "Safari"
         "Terminal"
       ]
       lctrl - space: echo "space"
+      .blocklist [
+        "Finder"
+      ]
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 1)
-    #expect(configuration.blockList == ["Safari", "Terminal"])
-
+    #expect(configuration.blockList == ["Finder"])
     #expect(configuration.hotKeys[0].key == kVK_Space)
     #expect(configuration.hotKeys[0].modifierFlags == .lctrl)
     #expect(configuration.hotKeys[0].command == "echo \"space\"")
   }
 
-  @Test("parseModifier(): opt alternative names")
+  @Test("Option modifier aliases")
   func optionAliases() throws {
     let input = """
       opt - space: echo "opt space"
@@ -297,9 +291,7 @@ struct ParserTests {
       ropt - 0x31: echo "ropt space hex"
       """
 
-    let parser = Parser(with: input)
-
-    let configuration = try parser.parse()
+    let configuration = try Parser.parse(input)
 
     #expect(configuration.hotKeys.count == 3)
     #expect(configuration.blockList.isEmpty)
@@ -321,10 +313,9 @@ struct ParserTests {
   func unmappedKey() throws {
     let letters = "abcdefghijklmnopqrstuvwxyzαβγδεζηθικλμνξοπρστυφχψω"
     let key = try #require(letters.first { KeyCodes.keyCode(for: String($0)) == nil })
-    let parser = Parser(with: "\(key): echo unmapped")
 
     #expect(throws: ParserError.invalidKey) {
-      try parser.parse()
+      try Parser.parse("\(key): echo unmapped")
     }
   }
 
@@ -334,6 +325,7 @@ struct ParserTests {
       ("iterm: open -a iTerm2.app", ParserError.expectedModifierOrKey),
       ("ctrl a: echo hello", .expectedDashAfterModifier),
       ("ctrl + shift - a", .expectedCommandAfterKey),
+      ("cmd - 0", .expectedCommandAfterKey),
       (".invalid []", .invalidDirective),
       (".blocklist [\"Terminal\"", .expectedRightBracket),
       (".blocklist [Terminal]", .expectedStringLiteral),
@@ -343,20 +335,19 @@ struct ParserTests {
       ("ctrl + invalidmod - space: echo hello", .invalidModifierLiteral),
       ("ctrl + shift - 0xGG: echo hello", .invalidKeyHex),
       ("ctrl + shift - foo: echo hello", .invalidKeyLiteral),
+      ("cmd + rctrl - §: echo \"unknown\"", .invalidKeyLiteral),
+      ("cmd + rctrl - f100: echo \"unknown\"", .invalidKeyLiteral),
       ("ctrl + shift - a:", .invalidCommand),
       ("cmd - a:\n.blocklist [\"Finder\"]", .invalidCommand),
       ("cmd - a:\ncmd - b: echo b", .invalidCommand),
       ("cmd - a ->\n\ncmd - b: echo b", .invalidCommand),
-      ("a: echo a\n\u{0}.blocklist [\"Finder\"]", .unexpectedNullCharacter),
       ("a: echo a\n\u{0}b: echo b", .unexpectedNullCharacter),
       ("a: echo \u{0}a", .unexpectedNullCharacter),
     ]
   )
   func invalidInput(input: String, error: ParserError) {
-    let parser = Parser(with: input)
-
     #expect(throws: error) {
-      try parser.parse()
+      try Parser.parse(input)
     }
   }
 }
