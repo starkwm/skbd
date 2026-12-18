@@ -1,4 +1,3 @@
-import Carbon
 import Foundation
 
 struct HotKey {
@@ -9,45 +8,21 @@ struct HotKey {
     qos: .userInitiated
   )
 
-  static func from(event: CGEvent) -> HotKey {
-    HotKey(
-      modifierFlags: ModifierFlags.from(event.flags),
-      key: UInt32(event.getIntegerValueField(.keyboardEventKeycode))
-    )
-  }
-
   var modifierFlags: ModifierFlags = []
-  var key: UInt32 = 0
-  var command: String?
-  var passthrough: Bool = false
+  var key: UInt32
+  var command: String
+  var passthrough = false
 
-  init() {}
-
-  init(
-    modifierFlags: ModifierFlags,
-    key: UInt32,
-    command: String? = nil,
-    passthrough: Bool = false
-  ) {
-    self.modifierFlags = modifierFlags
-    self.key = key
-    self.command = command
-    self.passthrough = passthrough
+  func matches(key: UInt32, modifierFlags: ModifierFlags) -> Bool {
+    self.key == key && ModifierFlags.matches(self.modifierFlags, modifierFlags)
   }
 
-  func matches(_ event: HotKey) -> Bool {
-    key == event.key && ModifierFlags.matches(modifierFlags, event.modifierFlags)
-  }
-
-  @discardableResult
-  func execute() -> HotKeyResult {
-    guard let command else { return .passthrough }
+  func execute() {
+    let command = command
 
     Self.launchQueue.async {
       Self.launch(command)
     }
-
-    return passthrough ? .passthrough : .consumed
   }
 
   private static func launch(_ command: String) {
@@ -67,9 +42,4 @@ struct HotKey {
       fflush(stderr)
     }
   }
-}
-
-enum HotKeyResult {
-  case passthrough
-  case consumed
 }

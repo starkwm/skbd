@@ -1,4 +1,3 @@
-import Carbon
 import Foundation
 import Testing
 
@@ -6,37 +5,19 @@ import Testing
 
 @Suite("HotKey")
 struct HotKeyTests {
-  @Test("Read a key event")
-  func fromEvent() {
-    let event = CGEvent(keyboardEventSource: nil, virtualKey: CGKeyCode(kVK_Return), keyDown: true)!
-    event.flags = [.maskCommand, .maskShift]
-
-    let hotKey = HotKey.from(event: event)
-
-    #expect(hotKey.modifierFlags == [.cmd, .shift])
-    #expect(hotKey.key == kVK_Return)
-  }
-
-  @Test("A missing command passes the event through")
-  func noCommand() {
-    let hotKey = HotKey(modifierFlags: .cmd, key: 0)
-
-    #expect(hotKey.execute() == .passthrough)
-  }
-
-  @Test("Run the command and return the event policy", arguments: [false, true])
-  func execute(passthrough: Bool) async throws {
+  @Test("Run the command in the configured shell")
+  func execute() async throws {
     let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: file) }
 
     let hotKey = HotKey(
       modifierFlags: .cmd,
       key: 0,
-      command: "echo skbd > '\(file.path)'",
-      passthrough: passthrough
+      command: "echo skbd > '\(file.path)'"
     )
 
-    let result = hotKey.execute()
+    hotKey.execute()
+
     let deadline = ContinuousClock.now.advanced(by: .seconds(5))
 
     while (try? String(contentsOf: file, encoding: .utf8)) != "skbd\n"
@@ -46,16 +27,15 @@ struct HotKeyTests {
     }
 
     #expect(try String(contentsOf: file, encoding: .utf8) == "skbd\n")
-    #expect(result == (passthrough ? .passthrough : .consumed))
   }
 
   @Test("Match keys and modifiers")
   func matches() {
-    let binding = HotKey(modifierFlags: .cmd, key: 0)
+    let binding = HotKey(modifierFlags: .cmd, key: 0, command: "true")
 
-    #expect(binding.matches(HotKey(modifierFlags: .cmd, key: 0)))
-    #expect(binding.matches(HotKey(modifierFlags: .lcmd, key: 0)))
-    #expect(!binding.matches(HotKey(modifierFlags: .cmd, key: 1)))
-    #expect(!binding.matches(HotKey(modifierFlags: .alt, key: 0)))
+    #expect(binding.matches(key: 0, modifierFlags: .cmd))
+    #expect(binding.matches(key: 0, modifierFlags: .lcmd))
+    #expect(!binding.matches(key: 1, modifierFlags: .cmd))
+    #expect(!binding.matches(key: 0, modifierFlags: .alt))
   }
 }

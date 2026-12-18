@@ -70,18 +70,20 @@ public class EventTapManager: @unchecked Sendable {
 
       CGEvent.tapEnable(tap: eventTap, enable: true)
     case .keyDown:
-      let eventHotKey = HotKey.from(event: event)
-      let hotKey = configuration.hotKeys.first { $0.matches(eventHotKey) }
+      let key = UInt32(event.getIntegerValueField(.keyboardEventKeycode))
+      let modifierFlags = ModifierFlags.from(event.flags)
 
-      guard let hotKey else { return event }
+      guard
+        let hotKey = configuration.hotKeys.first(where: {
+          $0.matches(key: key, modifierFlags: modifierFlags)
+        })
+      else { return event }
 
       if isFrontmostApplicationBlocked() { return event }
 
-      let result = hotKey.execute()
+      hotKey.execute()
 
-      if case .consumed = result { return nil }
-
-      return event
+      return hotKey.passthrough ? event : nil
     default:
       break
     }
