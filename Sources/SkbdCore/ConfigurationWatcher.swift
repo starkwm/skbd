@@ -61,10 +61,8 @@ final class ConfigurationWatcher: @unchecked Sendable {
       self.pendingChange = nil
       self.rebuildSources()
 
-      let onChange = self.onChange
-
-      DispatchQueue.main.async {
-        onChange()
+      DispatchQueue.main.async { [weak self] in
+        self?.onChange()
       }
     }
 

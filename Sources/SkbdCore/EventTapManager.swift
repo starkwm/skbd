@@ -1,7 +1,7 @@
 import AppKit
 import CoreGraphics
 
-public class EventTapManager: @unchecked Sendable {
+public final class EventTapManager: @unchecked Sendable {
   private var eventTap: CFMachPort?
   private var runLoopSource: CFRunLoopSource?
 
@@ -22,8 +22,8 @@ public class EventTapManager: @unchecked Sendable {
     }
   }
 
-  public func begin() -> Result<Void, EventTapError> {
-    guard eventTap == nil, runLoopSource == nil else { return .success(()) }
+  public func begin() -> Bool {
+    guard eventTap == nil, runLoopSource == nil else { return true }
 
     let callback: CGEventTapCallBack = { _, type, event, refcon in
       guard let refcon else { return Unmanaged.passUnretained(event) }
@@ -45,14 +45,14 @@ public class EventTapManager: @unchecked Sendable {
       userInfo: Unmanaged.passUnretained(self).toOpaque()
     )
 
-    guard let eventTap else { return .failure(.creationFailed) }
+    guard let eventTap else { return false }
 
     runLoopSource = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, eventTap, 0)
 
-    CFRunLoopAddSource(CFRunLoopGetCurrent(), runLoopSource, .commonModes)
+    CFRunLoopAddSource(CFRunLoopGetMain(), runLoopSource, .commonModes)
     CGEvent.tapEnable(tap: eventTap, enable: true)
 
-    return .success(())
+    return true
   }
 
   public func update(configuration: Configuration) {
@@ -101,18 +101,5 @@ public class EventTapManager: @unchecked Sendable {
     }
 
     return configuration.blockList.contains(processName)
-  }
-}
-
-public enum EventTapError: Error, LocalizedError {
-  case creationFailed
-}
-
-extension EventTapError: CustomStringConvertible {
-  public var description: String {
-    switch self {
-    case .creationFailed:
-      return "failed to create event tap"
-    }
   }
 }

@@ -12,29 +12,29 @@ struct FileLockTests {
 
     let owner = FileLock(path: file.path)
 
-    try owner.acquire().get()
+    try owner.acquire()
 
     do {
       let contender = FileLock(path: file.path)
 
       #expect(throws: FileLockError.alreadyLocked) {
-        try contender.acquire().get()
+        try contender.acquire()
       }
     }
 
     let next = FileLock(path: file.path)
 
     #expect(throws: FileLockError.alreadyLocked) {
-      try next.acquire().get()
+      try next.acquire()
     }
 
     owner.release()
-    try next.acquire().get()
+    try next.acquire()
 
     let contender = FileLock(path: file.path)
 
     #expect(throws: FileLockError.alreadyLocked) {
-      try contender.acquire().get()
+      try contender.acquire()
     }
   }
 
@@ -45,12 +45,12 @@ struct FileLockTests {
 
     let lock = FileLock(path: file.path)
 
-    try lock.acquire().get()
-    try lock.acquire().get()
+    try lock.acquire()
+    try lock.acquire()
     lock.release()
 
     let next = FileLock(path: file.path)
 
-    try next.acquire().get()
+    try next.acquire()
   }
 }

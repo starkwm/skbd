@@ -2,6 +2,11 @@ import Darwin
 import Foundation
 import SkbdCore
 
+private func writeError(_ message: String) {
+  fputs("\(message)\n", stderr)
+  fflush(stderr)
+}
+
 let arguments = Arguments.parseOrExit()
 
 if arguments.version {
@@ -11,16 +16,13 @@ if arguments.version {
 
 let lock = FileLock()
 
-switch lock.acquire() {
-case .success:
-  break
-case .failure(.alreadyLocked):
-  fputs("skbd is already running\n", stderr)
-  fflush(stderr)
+do {
+  try lock.acquire()
+} catch .alreadyLocked {
+  writeError("skbd is already running")
   exit(EXIT_FAILURE)
-case .failure(.failed(let reason)):
-  fputs("failed to acquire lock: \(reason)\n", stderr)
-  fflush(stderr)
+} catch .failed(let reason) {
+  writeError("failed to acquire lock: \(reason)")
   exit(EXIT_FAILURE)
 }
 
@@ -28,12 +30,9 @@ do {
   let configuration = try ConfigurationReloader.load(from: arguments.config)
   let eventTap = EventTapManager(configuration: configuration)
 
-  switch eventTap.begin() {
-  case .success: break
-  case .failure(let error):
-    fputs("error starting the event tap: \(error)\n", stderr)
-    fputs("\(AccessibilityPermission.guidance())\n", stderr)
-    fflush(stderr)
+  guard eventTap.begin() else {
+    writeError("error starting the event tap: failed to create event tap")
+    writeError(AccessibilityPermission.guidance())
     exit(EXIT_FAILURE)
   }
 
@@ -43,8 +42,7 @@ do {
       eventTap.update(configuration: configuration)
     },
     onError: { message in
-      fputs("\(message)\n", stderr)
-      fflush(stderr)
+      writeError(message)
     }
   )
 
@@ -65,7 +63,6 @@ do {
     CFRunLoopRun()
   }
 } catch {
-  fputs("\(error.description)\n", stderr)
-  fflush(stderr)
+  writeError(error.description)
   exit(EXIT_FAILURE)
 }
