@@ -1,6 +1,7 @@
+import Dispatch
 import Foundation
 
-public final class ConfigurationReloader: @unchecked Sendable {
+public final class ConfigurationReloader: Sendable {
   public static func load(from url: URL) throws(ConfigurationReloaderError) -> Configuration {
     let input: String
 
@@ -17,38 +18,38 @@ public final class ConfigurationReloader: @unchecked Sendable {
     }
   }
 
-  private let url: URL
-  private let onReload: @Sendable (Configuration) -> Void
-  private let onError: @Sendable (String) -> Void
-  private var watcher: ConfigurationWatcher?
+  private let watcher: ConfigurationWatcher
 
-  public init(
+  public convenience init(
     url: URL,
     onReload: @escaping @Sendable (Configuration) -> Void,
     onError: @escaping @Sendable (String) -> Void
   ) {
-    self.url = url
-    self.onReload = onReload
-    self.onError = onError
+    self.init(
+      url: url,
+      debounceInterval: .milliseconds(200),
+      onReload: onReload,
+      onError: onError
+    )
+  }
+
+  init(
+    url: URL,
+    debounceInterval: DispatchTimeInterval,
+    onReload: @escaping @Sendable (Configuration) -> Void,
+    onError: @escaping @Sendable (String) -> Void
+  ) {
+    watcher = ConfigurationWatcher(url: url, debounceInterval: debounceInterval) {
+      do {
+        onReload(try Self.load(from: url))
+      } catch {
+        onError("\(error)")
+      }
+    }
   }
 
   public func start() {
-    let watcher = ConfigurationWatcher(url: url) { [weak self] in
-      self?.reload()
-    }
-
-    self.watcher = watcher
     watcher.start()
-  }
-
-  private func reload() {
-    do {
-      let configuration = try Self.load(from: url)
-
-      onReload(configuration)
-    } catch {
-      onError(error.description)
-    }
   }
 }
 

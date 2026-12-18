@@ -1,7 +1,7 @@
 import Darwin
 import Foundation
 
-public class FileLock {
+public final class FileLock {
   private let path: String
   private var fd: Int32 = -1
 
@@ -20,13 +20,13 @@ public class FileLock {
     release()
   }
 
-  public func acquire() -> Result<Void, FileLockError> {
-    guard fd == -1 else { return .success(()) }
+  public func acquire() throws(FileLockError) {
+    guard fd == -1 else { return }
 
     let descriptor = open(path, O_CREAT | O_WRONLY | O_CLOEXEC, 0o600)
 
     guard descriptor != -1 else {
-      return .failure(.failed(reason: "failed to open lock file"))
+      throw .failed(reason: "failed to open lock file")
     }
 
     guard flock(descriptor, LOCK_EX | LOCK_NB) == 0 else {
@@ -35,12 +35,10 @@ public class FileLock {
 
       close(descriptor)
 
-      return .failure(error)
+      throw error
     }
 
     fd = descriptor
-
-    return .success(())
   }
 
   func release() {
