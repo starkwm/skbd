@@ -33,41 +33,52 @@ class Parser {
   }
 
   private func parseHotKey() throws(ParserError) -> HotKey {
-    var hotKey = HotKey()
+    var modifierFlags: ModifierFlags = []
 
     if check(.modifier) {
-      hotKey.modifierFlags = try parseModifiers()
+      modifierFlags = try parseModifiers()
     }
 
-    guard hotKey.modifierFlags.isEmpty || match(.dash) else {
+    guard modifierFlags.isEmpty || match(.dash) else {
       throw ParserError.expectedDashAfterModifier
     }
 
-    if match(.key) {
-      hotKey.key = try parseKey()
-    } else if match(.keyHex) {
-      hotKey.key = try parseKeyHex()
-    } else if match(.literal) {
-      let (key, modifierFlags) = try parseKeyLiteral()
+    let key: UInt32
 
-      hotKey.key = key
-      hotKey.modifierFlags.insert(modifierFlags)
+    if match(.key) {
+      key = try parseKey()
+    } else if match(.keyHex) {
+      key = try parseKeyHex()
+    } else if match(.literal) {
+      let (literalKey, implicitModifiers) = try parseKeyLiteral()
+
+      key = literalKey
+      modifierFlags.insert(implicitModifiers)
     } else if match(.dash, .beginList, .endList) {
-      hotKey.key = try parseSyntaxKey()
+      key = try parseSyntaxKey()
     } else {
       throw ParserError.invalidKeyLiteral
     }
 
+    let command: String
+    let passthrough: Bool
+
     if match(.command) {
-      hotKey.command = try parseCommand()
+      command = try parseCommand()
+      passthrough = false
     } else if match(.arrow) {
-      hotKey.command = try parseCommand()
-      hotKey.passthrough = true
+      command = try parseCommand()
+      passthrough = true
     } else {
       throw ParserError.expectedCommandAfterKey
     }
 
-    return hotKey
+    return HotKey(
+      modifierFlags: modifierFlags,
+      key: key,
+      command: command,
+      passthrough: passthrough
+    )
   }
 
   private func parseBlocklist() throws(ParserError) -> [String] {
