@@ -1,6 +1,6 @@
 import Carbon
 
-struct ModifierFlags: OptionSet, Hashable {
+struct ModifierFlags: OptionSet {
   static let alt = ModifierFlags(rawValue: 1 << 0)
   static let lalt = ModifierFlags(rawValue: 1 << 1)
   static let ralt = ModifierFlags(rawValue: 1 << 2)
@@ -15,18 +15,16 @@ struct ModifierFlags: OptionSet, Hashable {
   static let rctrl = ModifierFlags(rawValue: 1 << 11)
   static let fn = ModifierFlags(rawValue: 1 << 12)
 
-  private static let names: [(String, ModifierFlags)] = [
-    ("alt", .alt), ("lalt", .lalt), ("ralt", .ralt),
-    ("opt", .alt), ("lopt", .lalt), ("ropt", .ralt),
-    ("cmd", .cmd), ("lcmd", .lcmd), ("rcmd", .rcmd),
-    ("ctrl", .ctrl), ("lctrl", .lctrl), ("rctrl", .rctrl),
-    ("shift", .shift), ("lshift", .lshift), ("rshift", .rshift),
-    ("fn", .fn),
-    ("meh", [.alt, .ctrl, .shift]),
-    ("hyper", [.alt, .cmd, .ctrl, .shift]),
+  private static let values: [String: ModifierFlags] = [
+    "alt": .alt, "lalt": .lalt, "ralt": .ralt,
+    "opt": .alt, "lopt": .lalt, "ropt": .ralt,
+    "cmd": .cmd, "lcmd": .lcmd, "rcmd": .rcmd,
+    "ctrl": .ctrl, "lctrl": .lctrl, "rctrl": .rctrl,
+    "shift": .shift, "lshift": .lshift, "rshift": .rshift,
+    "fn": .fn,
+    "meh": [.alt, .ctrl, .shift],
+    "hyper": [.alt, .cmd, .ctrl, .shift],
   ]
-
-  private static let values: [String: ModifierFlags] = Dictionary(uniqueKeysWithValues: names)
 
   static func get(_ literal: String) -> ModifierFlags? {
     values[literal]
@@ -45,19 +43,7 @@ struct ModifierFlags: OptionSet, Hashable {
   }
 
   static func matches(_ lhs: ModifierFlags, _ rhs: ModifierFlags) -> Bool {
-    func matches(_ generic: ModifierFlags, _ left: ModifierFlags, _ right: ModifierFlags) -> Bool {
-      lhs.contains(generic)
-        ? rhs.contains(left)
-          || rhs.contains(right)
-          || rhs.contains(generic)
-        : lhs.contains(left) == rhs.contains(left)
-          && lhs.contains(right) == rhs.contains(right)
-          && lhs.contains(generic) == rhs.contains(generic)
-    }
-
-    return Group.all.allSatisfy { group in
-      matches(group.generic, group.left, group.right)
-    } && lhs.contains(.fn) == rhs.contains(.fn)
+    Group.all.allSatisfy { $0.matches(lhs, rhs) } && lhs.contains(.fn) == rhs.contains(.fn)
   }
 
   let rawValue: UInt32
@@ -102,6 +88,14 @@ struct ModifierFlags: OptionSet, Hashable {
       case (true, true): return [left, right]
       default: return generic
       }
+    }
+
+    func matches(_ lhs: ModifierFlags, _ rhs: ModifierFlags) -> Bool {
+      lhs.contains(generic)
+        ? rhs.contains(left) || rhs.contains(right) || rhs.contains(generic)
+        : lhs.contains(left) == rhs.contains(left)
+          && lhs.contains(right) == rhs.contains(right)
+          && !rhs.contains(generic)
     }
   }
 }

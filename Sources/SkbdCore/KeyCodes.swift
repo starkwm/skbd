@@ -1,6 +1,6 @@
 import Carbon
 
-struct KeyCodes {
+enum KeyCodes {
   static let specialKeys: [String: (Int, Bool)] = [
     "return": (kVK_Return, false),
     "tab": (kVK_Tab, false),
@@ -61,9 +61,19 @@ struct KeyCodes {
   ]
 
   private static let keyMap: [String: Int] = {
-    var keys = [String: Int]()
+    guard
+      let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource()?.takeRetainedValue(),
+      let dataRefPtr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
+    else {
+      return [:]
+    }
 
-    let data = keyboardLayout()
+    let dataRef = Unmanaged<CFData>.fromOpaque(dataRefPtr).takeUnretainedValue()
+
+    guard let bytePtr = CFDataGetBytePtr(dataRef) else { return [:] }
+
+    let layout = UnsafeRawPointer(bytePtr).assumingMemoryBound(to: UCKeyboardLayout.self)
+    var keys = [String: Int]()
 
     for keyCode in characterCodes {
       var deadKeyState = UInt32(0)
@@ -72,7 +82,7 @@ struct KeyCodes {
       var chars = [UniChar](repeating: 0, count: maxLength)
 
       UCKeyTranslate(
-        data,
+        layout,
         UInt16(keyCode),
         UInt16(kUCKeyActionDisplay),
         0,
@@ -95,14 +105,6 @@ struct KeyCodes {
   }()
 
   static func keyCode(for key: String) -> Int? {
-    specialKeys[key]?.0 ?? keyMap[key]
-  }
-
-  private static func keyboardLayout() -> UnsafePointer<UCKeyboardLayout>? {
-    let source = TISCopyCurrentASCIICapableKeyboardLayoutInputSource().takeUnretainedValue()
-    let dataRefPtr = TISGetInputSourceProperty(source, kTISPropertyUnicodeKeyLayoutData)
-    let dataRef = unsafeBitCast(dataRefPtr, to: CFData?.self)
-
-    return unsafeBitCast(CFDataGetBytePtr(dataRef), to: UnsafePointer<UCKeyboardLayout>.self)
+    keyMap[key]
   }
 }
