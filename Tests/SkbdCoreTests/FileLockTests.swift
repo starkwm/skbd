@@ -53,4 +53,31 @@ struct FileLockTests {
 
     try next.acquire()
   }
+
+  @Test("Deallocating a lock releases it for another contender")
+  func releaseOnDeinit() throws {
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: file) }
+
+    do {
+      let owner = FileLock(path: file.path)
+      try owner.acquire()
+    }
+
+    let next = FileLock(path: file.path)
+
+    try next.acquire()
+  }
+
+  @Test("Missing parent directory reports an open failure")
+  func missingDirectory() {
+    let path = FileManager.default.temporaryDirectory
+      .appendingPathComponent(UUID().uuidString)
+      .appendingPathComponent("skbd.lock").path
+    let lock = FileLock(path: path)
+
+    #expect(throws: FileLockError.failed(reason: "failed to open lock file")) {
+      try lock.acquire()
+    }
+  }
 }

@@ -27,4 +27,29 @@ struct AccessibilityPermissionTests {
     #expect(guidance.contains("System Settings > Privacy & Security > \(pane)."))
     #expect(guidance.contains("\"\(path)\""))
   }
+
+  @Test("guidance falls back when executable URL is unavailable")
+  func missingExecutableURL() {
+    let version = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
+
+    let guidance = AccessibilityPermission.guidance(version: version, executableURL: nil)
+
+    #expect(guidance.contains("Add the skbd executable, then restart skbd."))
+  }
+
+  @Test("guidance resolves symlinks in the executable URL")
+  func symlinkedExecutableURL() throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let target = directory.appendingPathComponent("skbd-real")
+    let link = directory.appendingPathComponent("skbd")
+    try Data().write(to: target)
+    try FileManager.default.createSymbolicLink(at: link, withDestinationURL: target)
+
+    let version = OperatingSystemVersion(majorVersion: 27, minorVersion: 2, patchVersion: 0)
+    let guidance = AccessibilityPermission.guidance(version: version, executableURL: link)
+
+    #expect(guidance.contains("\"\(target.resolvingSymlinksInPath().path)\""))
+  }
 }
