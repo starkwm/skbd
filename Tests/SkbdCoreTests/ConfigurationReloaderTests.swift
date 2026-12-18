@@ -64,6 +64,7 @@ struct ConfigurationReloaderTests {
     let errors = Mutex<[String]>([])
     let reloader = ConfigurationReloader(
       url: file,
+      debounceInterval: .milliseconds(50),
       onReload: { configuration in
         applied.withLock { $0.append(configuration.hotKeys.map(\.command)) }
       },
@@ -77,7 +78,7 @@ struct ConfigurationReloaderTests {
     let deadline = ContinuousClock.now + .seconds(5)
     repeat {
       try "space:".write(to: file, atomically: true, encoding: .utf8)
-      try await Task.sleep(for: .milliseconds(500))
+      try await Task.sleep(for: .milliseconds(150))
     } while errors.withLock({ $0.isEmpty }) && ContinuousClock.now < deadline
 
     let diagnostic = "error parsing the configuration file: invalid command"

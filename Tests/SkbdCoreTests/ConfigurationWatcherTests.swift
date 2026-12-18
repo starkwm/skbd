@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import Testing
 
 @testable import SkbdCore
@@ -81,6 +82,39 @@ struct ConfigurationWatcherTests {
     }
   }
 
+  @Test("Watches additions, edits, and deletions inside a configuration directory")
+  func watchDirectory() async throws {
+    let directory = try temporaryDirectory()
+    defer { try? FileManager.default.removeItem(at: directory) }
+
+    let first = directory.appendingPathComponent("10-first")
+    let second = directory.appendingPathComponent("20-second")
+
+    try "cmd - a: echo a".write(to: first, atomically: true, encoding: .utf8)
+
+    let changes = ChangeCounter()
+    let watcher = ConfigurationWatcher(url: directory, debounceInterval: debounce) {
+      changes.increment()
+    }
+
+    watcher.start()
+    defer { watcher.stop() }
+
+    try await changes.settle()
+
+    try await changes.expectChange {
+      try "cmd - b: echo b".write(to: second, atomically: true, encoding: .utf8)
+    }
+
+    try await changes.expectChange {
+      try "cmd - c: echo c".write(to: second, atomically: false, encoding: .utf8)
+    }
+
+    try await changes.expectChange {
+      try FileManager.default.removeItem(at: second)
+    }
+  }
+
   @Test("Releasing a watcher right after start tears down without trapping")
   func releaseImmediatelyAfterStart() async {
     // A dispatch trap would end the test runner, so exercise teardown in a child process.
@@ -106,10 +140,10 @@ struct ConfigurationWatcherTests {
         watcher.stop()
       }
 
-      let deadline = Date().addingTimeInterval(5)
+      let deadline = ContinuousClock.now + .seconds(5)
 
       while try openDescriptorCount() > baseline {
-        guard Date() < deadline else {
+        guard ContinuousClock.now < deadline else {
           throw WatcherTestError.descriptorsLeaked
         }
 
@@ -125,23 +159,22 @@ private enum WatcherTestError: Error {
   case descriptorsLeaked
 }
 
-private final class ChangeCounter: @unchecked Sendable {
-  private let lock = NSLock()
-  private var value = 0
+private final class ChangeCounter: Sendable {
+  private let value = Mutex(0)
 
   var count: Int {
-    lock.withLock { value }
+    value.withLock { $0 }
   }
 
   func increment() {
-    lock.withLock { value += 1 }
+    value.withLock { $0 += 1 }
   }
 
-  // Waits until no change has arrived for several debounce intervals.
   func settle() async throws {
+    let deadline = ContinuousClock.now + .seconds(3)
     var last = count
 
-    while true {
+    while ContinuousClock.now < deadline {
       try await Task.sleep(for: .milliseconds(200))
 
       let current = count
