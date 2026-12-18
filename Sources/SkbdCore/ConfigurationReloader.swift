@@ -12,7 +12,7 @@ public final class ConfigurationReloader: Sendable {
     }
 
     do {
-      return try Parser(with: input).parse()
+      return try Parser.parse(input)
     } catch {
       throw ConfigurationReloaderError.parseFailed(error)
     }
