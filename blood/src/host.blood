@@ -1,0 +1,73 @@
+/// The instance lock and the Accessibility guidance: facts about this user and this machine.
+namespace skbd
+
+priv const DARWIN_USER_TEMP_DIR: i32 = 65537
+
+@derive(Copy, Eq, Show)
+pub enum LockError { AlreadyLocked, OpenFailed, LockFailed }
+
+/// The lock file the Swift `skbd` also uses, so only one of the two can run.
+pub fn default_lock_path() -> str needs { Mac, std.Unsafe } {
+    let buffer = Mac.calloc(1024, 1)
+    defer Mac.free(buffer)
+    let _ = Mac.confstr(DARWIN_USER_TEMP_DIR, buffer, 1024)
+    std.path.join(text_at(buffer), "skbd_next_${user_name()}.lock")
+}
+
+priv fn user_name() -> str needs { Mac, std.Unsafe } {
+    let entry = Mac.getpwuid(Mac.geteuid())
+    if entry == 0 { "" } else { text_at(load_word(entry)) } // `pw_name` is the first field
+}
+
+pub fn home_directory() -> str needs { Mac, std.Unsafe } {
+    let entry = Mac.getpwuid(Mac.geteuid())
+    if entry == 0 { "/" } else { text_at(load_word(entry + 48)) } // `pw_dir`
+}
+
+/// Takes the lock, which lasts until the returned descriptor closes. The file stays behind so
+/// that every contender locks the same inode.
+pub fn acquire_lock(path: str) -> std.os.Fd needs { std.sys.Fs } fails { LockError } {
+    let fd: std.os.Fd = try {
+        std.sys.Fs.open_mode_os(std.path.OsPath.from_str(path), .ReadWriteCreate, 0x180)?
+    } catch { std.sys.IoError { .. } => fail .OpenFailed }
+    errdefer std.sys.Fs.close_quiet(move fd)
+    try { std.sys.Fs.lock(fd, .ExclusiveNonBlocking)? } catch {
+        std.sys.IoError { kind, .. } => if kind is .WouldBlock { fail .AlreadyLocked } else { fail .LockFailed }
+    }
+    fd
+}
+
+/// How to grant the permission the event tap needs. macOS 27.3 renamed the settings pane.
+pub fn permission_guidance(major: u64, minor: u64, executable: Option<str>) -> str {
+    let pane = if major > 27 || (major == 27 && minor >= 3) { "System & App Protection Override" } else { "Accessibility" }
+    let subject = match executable {
+        .Some(path) => "\"${path}\""
+        .None => "the skbd executable"
+    }
+    "Check Accessibility permission for skbd in System Settings > Privacy & Security > ${pane}.\nAdd ${subject}, then restart skbd.\nIf you upgraded or rebuilt skbd, remove the old entry and add the current executable again."
+}
+
+pub fn current_guidance() -> str needs { Mac, std.Unsafe, std.sys.Fs } {
+    let (major, minor) = macos_version()
+    permission_guidance(major, minor, executable_path())
+}
+
+priv fn macos_version() -> (u64, u64) needs { Mac, std.Unsafe } {
+    let buffer = Mac.calloc(64, 1)
+    defer Mac.free(buffer)
+    let length: u64 = 63
+    if Mac.sysctlbyname(c"kern.osproductversion", buffer, mut length, 0, 0) != 0 { return (0, 0) }
+    let parts = text_at(buffer).split(".")
+    let major = if parts.len() > 0 { std.num.parse_u64(parts[0]) ?? 0 } else { 0 }
+    let minor = if parts.len() > 1 { std.num.parse_u64(parts[1]) ?? 0 } else { 0 }
+    (major, minor)
+}
+
+priv fn executable_path() -> Option<str> needs { Mac, std.Unsafe, std.sys.Fs } {
+    let size: u32 = 4096
+    let buffer = Mac.calloc(size.to_u64(), 1)
+    defer Mac.free(buffer)
+    if Mac.executable_path(buffer, mut size) != 0 { return .None }
+    let path = text_at(buffer)
+    .Some(std.sys.Fs.resolve(path) ?? path)
+}

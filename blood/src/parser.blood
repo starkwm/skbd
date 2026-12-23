@@ -1,0 +1,159 @@
+/// Parses configuration text into bindings and a block list.
+namespace skbd
+
+@derive(Eq, Show)
+pub struct HotKey {
+    pub modifiers: Modifiers,
+    pub key: u32,
+    pub command: str,
+    pub passthrough: bool,
+}
+
+pub struct Configuration {
+    pub hot_keys: Vec<HotKey>,
+    pub blocked: Vec<str>,
+}
+
+@derive(Copy, Eq, Show)
+pub enum ParseError {
+    ExpectedDashAfterModifier,
+    ExpectedCommandAfterKey,
+    ExpectedModifierOrKey,
+    InvalidModifierLiteral,
+    InvalidKey,
+    InvalidKeyHex,
+    InvalidKeyLiteral,
+    InvalidCommand,
+    ExpectedLeftBracketAfterDirective,
+    ExpectedRightBracket,
+    ExpectedStringLiteral,
+    InvalidDirective,
+    UnexpectedNullCharacter,
+}
+
+pub fn ParseError.message(e: ParseError) -> str {
+    match e {
+        .ExpectedDashAfterModifier => "expected '-' after modifier"
+        .ExpectedCommandAfterKey => "expected command after key"
+        .ExpectedModifierOrKey => "expected modifier or key"
+        .InvalidModifierLiteral => "invalid modifier literal"
+        .InvalidKey => "invalid key"
+        .InvalidKeyHex => "invalid key hex value"
+        .InvalidKeyLiteral => "invalid key literal"
+        .InvalidCommand => "invalid command"
+        .ExpectedLeftBracketAfterDirective => "expected '[' after directive"
+        .ExpectedRightBracket => "expected ']'"
+        .ExpectedStringLiteral => "expected string literal"
+        .InvalidDirective => "invalid directive"
+        .UnexpectedNullCharacter => "unexpected NUL character"
+    }
+}
+
+priv struct Parser { lexer: Lexer, current: Token }
+
+pub fn parse(source: str, keys: KeyMap) -> Configuration fails { ParseError } {
+    if std.bytes.find_byte(source, 0, source.len(), 0) < source.len() { fail .UnexpectedNullCharacter }
+
+    let lexer = Lexer.new(source.clone())
+    let first = lexer.token()
+    let p = Parser { lexer: move lexer, current: move first }
+    let config = Configuration { hot_keys: [], blocked: [] }
+    loop {
+        match p.current {
+            .End => break
+            .Directive { .. } => { config.blocked = p.block_list()? }
+            .Modifier { .. } | .Key { .. } | .KeyHex { .. } | .Literal { .. } | .Dash | .BeginList | .EndList => {
+                config.hot_keys.push(p.hot_key(keys)?)
+            }
+            _ => fail .ExpectedModifierOrKey
+        }
+    }
+    config
+}
+
+/// Takes the current token and reads the next one.
+priv fn Parser.take(mut p: Parser) -> Token {
+    let next = p.lexer.token()
+    std.mem.replace(mut p.current, move next)
+}
+
+priv fn Parser.hot_key(mut p: Parser, keys: KeyMap) -> HotKey fails { ParseError } {
+    let modifiers = Modifiers.none()
+    if p.current is .Modifier { .. } {
+        modifiers = p.modifiers()?
+        if !(p.current is .Dash) { fail .ExpectedDashAfterModifier }
+        let _ = p.take()
+    }
+
+    let key: u32 = match p.take() {
+        .Key { text } => layout_key(keys, text)?
+        .Dash => layout_key(keys, "-")?
+        .BeginList => layout_key(keys, "[")?
+        .EndList => layout_key(keys, "]")?
+        .KeyHex { text } => hex_code(text)?
+        .Literal { code, implicit } => {
+            modifiers = modifiers.with(implicit)
+            code
+        }
+        _ => fail .InvalidKeyLiteral
+    }
+
+    let (command, passthrough): (str, bool) = match p.take() {
+        .Command { text } => (text.clone(), false)
+        .Arrow { text } => (text.clone(), true)
+        _ => fail .ExpectedCommandAfterKey
+    }
+    if command.is_empty() { fail .InvalidCommand }
+
+    HotKey { modifiers, key, command: move command, passthrough }
+}
+
+priv fn Parser.modifiers(mut p: Parser) -> Modifiers fails { ParseError } {
+    let all = Modifiers.none()
+    loop {
+        match p.take() {
+            .Modifier { value } => { all = all.with(value) }
+            _ => fail .InvalidModifierLiteral
+        }
+        if !(p.current is .Plus) { break }
+        let _ = p.take()
+    }
+    all
+}
+
+priv fn Parser.block_list(mut p: Parser) -> Vec<str> fails { ParseError } {
+    match p.take() {
+        .Directive { name } if name == ".blocklist" => {}
+        _ => fail .InvalidDirective
+    }
+    if !(p.current is .BeginList) { fail .ExpectedLeftBracketAfterDirective }
+    let _ = p.take()
+
+    let names: Vec<str> = []
+    loop {
+        match p.take() {
+            .EndList => break
+            .End => fail .ExpectedRightBracket
+            .Text { value } => names.push(value.clone())
+            _ => fail .ExpectedStringLiteral
+        }
+    }
+    names
+}
+
+priv fn layout_key(keys: KeyMap, text: str) -> u32 fails { ParseError } {
+    let .Some(code) = keys.code(text) else { fail .InvalidKey }
+    code
+}
+
+priv fn hex_code(text: str) -> u32 fails { ParseError } {
+    if text.is_empty() { fail .InvalidKeyHex }
+    let value: u64 = 0
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        let digit: u8 = if c <= '9' { c - '0' } else { (c | 32) - 'a' + 10 }
+        value = value * 16 + digit.to_u64()
+        if value > 0xFFFF_FFFF { fail .InvalidKeyHex }
+    }
+    value.to_u32()
+}

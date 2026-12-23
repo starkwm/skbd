@@ -1,0 +1,138 @@
+/// Tests for the lexer and parser, driven through `parse`.
+namespace skbd
+
+/// A US layout, so these tests do not depend on the keyboard layout of the machine.
+fn us_keys() -> KeyMap {
+    let keys = KeyMap.new()
+    let typed = "abcdefghijklmnopqrstuvwxyz0123456789`=-][';\\,/."
+    for i in 0..typed.len() { keys.set(typed[i..i + 1].clone(), LAYOUT_KEYS[i].to_u32()) }
+    keys
+}
+
+fn bits(b: u32) -> Modifiers { Modifiers { bits: b } }
+
+fn key_of(source: str) -> u32 fails { ParseError } { parse(source, us_keys())?.hot_keys[0].key }
+
+fn command_of(source: str) -> str fails { ParseError } {
+    let config = parse(source, us_keys())?
+    config.hot_keys[0].command.clone()
+}
+
+fn modifiers_of(source: str) -> Modifiers fails { ParseError } { parse(source, us_keys())?.hot_keys[0].modifiers }
+
+fn refusal(source: str) -> Option<ParseError> {
+    try {
+        let _ = parse(source, us_keys())?
+        Option<ParseError>.None
+    } catch { e => Option.Some(e) }
+}
+
+test "empty input and comments make an empty configuration" {
+    let empty = parse("", us_keys())?
+    assert empty.hot_keys.is_empty() && empty.blocked.is_empty()
+
+    let source: str = ""
+    for _ in 0..10000 { source.push("# comment\n") }
+    source.push("a: echo hello")
+    let config = parse(source, us_keys())?
+    assert config.hot_keys.len() == 1
+    assert config.hot_keys[0] == HotKey { modifiers: Modifiers.none(), key: 0, command: "echo hello", passthrough: false }
+}
+
+test "keys without modifiers" {
+    let config = parse("space: s\na: a\n0x31: h\n-: m\n[: l\n]: r\n", us_keys())?
+    let codes = [k.key for k in config.hot_keys]
+    assert codes == [0x31, 0x00, 0x31, 0x1B, 0x21, 0x1E]
+    for k in config.hot_keys { assert k.modifiers == Modifiers.none() }
+}
+
+test "punctuation keys after a modifier" {
+    assert key_of("cmd - ,: x")? == 0x2B
+    assert key_of("cmd - .: x")? == 0x2F
+    assert key_of("cmd - `: x")? == 0x32
+    assert key_of("cmd - -: x")? == 0x1B
+    assert key_of("cmd - =: x")? == 0x18
+    assert key_of("cmd - [: x")? == 0x21
+    assert key_of("cmd - ]: x")? == 0x1E
+    assert key_of("cmd - ': x")? == 0x27
+    assert key_of("cmd - ;: x")? == 0x29
+    assert key_of("cmd - \\: x")? == 0x2A
+    assert key_of("cmd - /: x")? == 0x2C
+}
+
+test "single, multiple, composite and aliased modifiers" {
+    assert modifiers_of("lctrl - space: x")? == bits(LCTRL)
+    assert modifiers_of("rcmd - a: x")? == bits(RCMD)
+    assert modifiers_of("lctrl + lshift - space: x")? == bits(LCTRL | LSHIFT)
+    assert modifiers_of("rcmd + lcmd + rshift - a: x")? == bits(RCMD | LCMD | RSHIFT)
+    assert modifiers_of("fn + alt - 0x31: x")? == bits(FN | ALT)
+    assert modifiers_of("meh - 5: x")? == bits(ALT | CTRL | SHIFT)
+    assert modifiers_of("hyper - b: x")? == bits(ALT | CMD | CTRL | SHIFT)
+    assert modifiers_of("opt - a: x")? == bits(ALT)
+    assert modifiers_of("lopt - a: x")? == bits(LALT)
+    assert modifiers_of("ropt - a: x")? == bits(RALT)
+}
+
+test "named keys imply fn only where the event carries it" {
+    assert modifiers_of("lctrl - up: x")? == bits(LCTRL | FN)
+    assert key_of("lctrl - up: x")? == 0x7E
+    assert modifiers_of("lctrl - return: x")? == bits(LCTRL)
+    assert modifiers_of("ctrl - 0x7E: x")? == bits(CTRL)
+}
+
+test "a backslash continues the command on the next line" {
+    assert command_of("lctrl - up: echo \\\n\"lctrl + up\"\na: b")? == "echo \\\n\"lctrl + up\""
+}
+
+test "an indented command may start on a following line" {
+    let config = parse("cmd - a:\n\n    echo \\\n      \"a\"\ncmd - b ->\n\techo \"b\"\n.blocklist [\"Finder\"]\n", us_keys())?
+    assert config.hot_keys.len() == 2
+    assert config.hot_keys[0].command == "echo \\\n      \"a\"" && !config.hot_keys[0].passthrough
+    assert config.hot_keys[1].command == "echo \"b\"" && config.hot_keys[1].passthrough
+    assert config.blocked == ["Finder"]
+}
+
+test "CRLF line endings end a command as LF does" {
+    let config = parse("# c\r\na: one\r\nb:\r\n  two \\\r\n  more\r\n", us_keys())?
+    assert config.hot_keys[0].command == "one"
+    assert config.hot_keys[1].command == "two \\\r\n  more"
+}
+
+test "the arrow passes the key through" {
+    let config = parse("lctrl - space-> echo pass\nrcmd - a: echo eat\n", us_keys())?
+    assert config.hot_keys[0].passthrough && config.hot_keys[0].command == "echo pass"
+    assert !config.hot_keys[1].passthrough
+}
+
+test "the last block list replaces the earlier ones" {
+    let config = parse(".blocklist [\n \"Safari\"\n \"Terminal\"\n]\nlctrl - space: x\n.blocklist [ \"Finder\" ]", us_keys())?
+    assert config.blocked == ["Finder"]
+    assert config.hot_keys.len() == 1
+}
+
+test "a letter the layout does not type is refused" {
+    assert refusal("ж: echo unmapped") == .Some(.InvalidKey)
+}
+
+test "malformed configurations are refused with the matching error" {
+    assert refusal("iterm: open -a iTerm2.app") == .Some(.ExpectedModifierOrKey)
+    assert refusal("ctrl a: echo hello") == .Some(.ExpectedDashAfterModifier)
+    assert refusal("ctrl + shift - a") == .Some(.ExpectedCommandAfterKey)
+    assert refusal("cmd - 0") == .Some(.ExpectedCommandAfterKey)
+    assert refusal(".invalid []") == .Some(.InvalidDirective)
+    assert refusal(".blocklist [\"Terminal\"") == .Some(.ExpectedRightBracket)
+    assert refusal(".blocklist [Terminal]") == .Some(.ExpectedStringLiteral)
+    assert refusal(".blocklist Terminal") == .Some(.ExpectedLeftBracketAfterDirective)
+    assert refusal("ctrl +") == .Some(.InvalidModifierLiteral)
+    assert refusal("ctrl + \"shift\" - space: echo hello") == .Some(.InvalidModifierLiteral)
+    assert refusal("ctrl + invalidmod - space: echo hello") == .Some(.InvalidModifierLiteral)
+    assert refusal("ctrl + shift - 0xGG: echo hello") == .Some(.InvalidKeyHex)
+    assert refusal("0x100000000: echo hello") == .Some(.InvalidKeyHex)
+    assert refusal("ctrl + shift - foo: echo hello") == .Some(.InvalidKeyLiteral)
+    assert refusal("cmd + rctrl - §: echo unknown") == .Some(.InvalidKeyLiteral)
+    assert refusal("cmd + rctrl - f100: echo unknown") == .Some(.InvalidKeyLiteral)
+    assert refusal("ctrl + shift - a:") == .Some(.InvalidCommand)
+    assert refusal("cmd - a:\n.blocklist [\"Finder\"]") == .Some(.InvalidCommand)
+    assert refusal("cmd - a ->\n\ncmd - b: echo b") == .Some(.InvalidCommand)
+    assert refusal("a: echo a\n\u{0}b: echo b") == .Some(.UnexpectedNullCharacter)
+}
