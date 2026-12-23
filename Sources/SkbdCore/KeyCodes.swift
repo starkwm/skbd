@@ -87,7 +87,7 @@ enum KeyCodes {
         UInt16(kUCKeyActionDisplay),
         0,
         UInt32(LMGetKbdType()),
-        OptionBits(kUCKeyTranslateNoDeadKeysBit),
+        OptionBits(kUCKeyTranslateNoDeadKeysMask),
         &deadKeyState,
         maxLength,
         &length,
