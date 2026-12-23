@@ -3,7 +3,7 @@ namespace skbd
 
 @derive(Eq, Show)
 pub struct HotKey {
-    pub modifiers: Modifiers,
+    pub modifiers: macos.keys.Modifiers,
     pub key: u32,
     pub command: str,
     pub passthrough: bool,
@@ -78,7 +78,7 @@ priv fn Parser.take(mut p: Parser) -> Token {
 }
 
 priv fn Parser.hot_key(mut p: Parser, keys: KeyMap) -> HotKey fails { ParseError } {
-    let modifiers = Modifiers.none()
+    let modifiers = NO_MODIFIERS
     if p.current is .Modifier { .. } {
         modifiers = p.modifiers()?
         if !(p.current is .Dash) { fail .ExpectedDashAfterModifier }
@@ -92,7 +92,7 @@ priv fn Parser.hot_key(mut p: Parser, keys: KeyMap) -> HotKey fails { ParseError
         .EndList => layout_key(keys, "]")?
         .KeyHex { text } => hex_code(text)?
         .Literal { code, implicit } => {
-            modifiers = modifiers.with(implicit)
+            modifiers.bits = modifiers.bits | implicit.bits
             code
         }
         _ => fail .InvalidKeyLiteral
@@ -108,11 +108,11 @@ priv fn Parser.hot_key(mut p: Parser, keys: KeyMap) -> HotKey fails { ParseError
     HotKey { modifiers, key, command: move command, passthrough }
 }
 
-priv fn Parser.modifiers(mut p: Parser) -> Modifiers fails { ParseError } {
-    let all = Modifiers.none()
+priv fn Parser.modifiers(mut p: Parser) -> macos.keys.Modifiers fails { ParseError } {
+    let all = NO_MODIFIERS
     loop {
         match p.take() {
-            .Modifier { value } => { all = all.with(value) }
+            .Modifier { value } => { all.bits = all.bits | value.bits }
             _ => fail .InvalidModifierLiteral
         }
         if !(p.current is .Plus) { break }

@@ -9,7 +9,7 @@ fn us_keys() -> KeyMap {
     keys
 }
 
-fn bits(b: u32) -> Modifiers { Modifiers { bits: b } }
+fn bits(b: u32) -> macos.keys.Modifiers { macos.keys.Modifiers { bits: b } }
 
 fn key_of(source: str) -> u32 fails { ParseError } { parse(source, us_keys())?.hot_keys[0].key }
 
@@ -18,7 +18,7 @@ fn command_of(source: str) -> str fails { ParseError } {
     config.hot_keys[0].command.clone()
 }
 
-fn modifiers_of(source: str) -> Modifiers fails { ParseError } { parse(source, us_keys())?.hot_keys[0].modifiers }
+fn modifiers_of(source: str) -> macos.keys.Modifiers fails { ParseError } { parse(source, us_keys())?.hot_keys[0].modifiers }
 
 fn refusal(source: str) -> Option<ParseError> {
     try {
@@ -36,14 +36,14 @@ test "empty input and comments make an empty configuration" {
     source.push("a: echo hello")
     let config = parse(source, us_keys())?
     assert config.hot_keys.len() == 1
-    assert config.hot_keys[0] == HotKey { modifiers: Modifiers.none(), key: 0, command: "echo hello", passthrough: false }
+    assert config.hot_keys[0] == HotKey { modifiers: NO_MODIFIERS, key: 0, command: "echo hello", passthrough: false }
 }
 
 test "keys without modifiers" {
     let config = parse("space: s\na: a\n0x31: h\n-: m\n[: l\n]: r\n", us_keys())?
     let codes = [k.key for k in config.hot_keys]
     assert codes == [0x31, 0x00, 0x31, 0x1B, 0x21, 0x1E]
-    for k in config.hot_keys { assert k.modifiers == Modifiers.none() }
+    for k in config.hot_keys { assert k.modifiers == NO_MODIFIERS }
 }
 
 test "punctuation keys after a modifier" {
@@ -61,23 +61,23 @@ test "punctuation keys after a modifier" {
 }
 
 test "single, multiple, composite and aliased modifiers" {
-    assert modifiers_of("lctrl - space: x")? == bits(LCTRL)
-    assert modifiers_of("rcmd - a: x")? == bits(RCMD)
-    assert modifiers_of("lctrl + lshift - space: x")? == bits(LCTRL | LSHIFT)
-    assert modifiers_of("rcmd + lcmd + rshift - a: x")? == bits(RCMD | LCMD | RSHIFT)
-    assert modifiers_of("fn + alt - 0x31: x")? == bits(FN | ALT)
-    assert modifiers_of("meh - 5: x")? == bits(ALT | CTRL | SHIFT)
-    assert modifiers_of("hyper - b: x")? == bits(ALT | CMD | CTRL | SHIFT)
-    assert modifiers_of("opt - a: x")? == bits(ALT)
-    assert modifiers_of("lopt - a: x")? == bits(LALT)
-    assert modifiers_of("ropt - a: x")? == bits(RALT)
+    assert modifiers_of("lctrl - space: x")? == bits(macos.keys.LCTRL)
+    assert modifiers_of("rcmd - a: x")? == bits(macos.keys.RCMD)
+    assert modifiers_of("lctrl + lshift - space: x")? == bits(macos.keys.LCTRL | macos.keys.LSHIFT)
+    assert modifiers_of("rcmd + lcmd + rshift - a: x")? == bits(macos.keys.RCMD | macos.keys.LCMD | macos.keys.RSHIFT)
+    assert modifiers_of("fn + alt - 0x31: x")? == bits(macos.keys.FN | macos.keys.ALT)
+    assert modifiers_of("meh - 5: x")? == bits(macos.keys.ALT | macos.keys.CTRL | macos.keys.SHIFT)
+    assert modifiers_of("hyper - b: x")? == bits(macos.keys.ALT | macos.keys.CMD | macos.keys.CTRL | macos.keys.SHIFT)
+    assert modifiers_of("opt - a: x")? == bits(macos.keys.ALT)
+    assert modifiers_of("lopt - a: x")? == bits(macos.keys.LALT)
+    assert modifiers_of("ropt - a: x")? == bits(macos.keys.RALT)
 }
 
 test "named keys imply fn only where the event carries it" {
-    assert modifiers_of("lctrl - up: x")? == bits(LCTRL | FN)
+    assert modifiers_of("lctrl - up: x")? == bits(macos.keys.LCTRL | macos.keys.FN)
     assert key_of("lctrl - up: x")? == 0x7E
-    assert modifiers_of("lctrl - return: x")? == bits(LCTRL)
-    assert modifiers_of("ctrl - 0x7E: x")? == bits(CTRL)
+    assert modifiers_of("lctrl - return: x")? == bits(macos.keys.LCTRL)
+    assert modifiers_of("ctrl - 0x7E: x")? == bits(macos.keys.CTRL)
 }
 
 test "a backslash continues the command on the next line" {
@@ -135,4 +135,12 @@ test "malformed configurations are refused with the matching error" {
     assert refusal("cmd - a:\n.blocklist [\"Finder\"]") == .Some(.InvalidCommand)
     assert refusal("cmd - a ->\n\ncmd - b: echo b") == .Some(.InvalidCommand)
     assert refusal("a: echo a\n\u{0}b: echo b") == .Some(.UnexpectedNullCharacter)
+}
+
+test "the current layout types letters and digits" {
+    provide { Mac, std.Unsafe } {
+        let keys = KeyMap.current()
+        assert keys.code("a").is_some() && keys.code("1").is_some()
+        assert keys.code("ж").is_none()
+    }
 }

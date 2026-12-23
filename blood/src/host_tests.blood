@@ -19,17 +19,12 @@ fn append(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
     std.sys.Fs.write_all(fd, text)?
 }
 
+/// Whether the watcher sees a change, renewing its watches as a reload does.
 fn changed(mut w: Watcher) -> bool needs { Mac, std.sys.Fs, std.sys.Clock } {
-    let deadline = std.sys.Clock.now() + 3_000_000_000
-    while std.sys.Clock.now() < deadline {
-        let _ = w.poll()
-        if w.take_change() { return true }
-        std.sys.Clock.sleep(std.time.millis(5))
-    }
-    false
+    if !eventually({ => w.poll().changed }) { return false }
+    w.renew()
+    true
 }
-
-priv const QUICK: u64 = 30_000_000
 
 test "loads a file, a symlinked file, and a directory in name order" {
     provide { std.sys.Host } {
@@ -74,7 +69,7 @@ test "watches a symlink's target through deletion, recreation and edits in place
         put(target, "a")?
         std.sys.Fs.symlink("../targets/skbdrc", "${root}/config/skbdrc")?
 
-        let w = Watcher.new("${root}/config/skbdrc", QUICK)
+        let w = Watcher.new("${root}/config/skbdrc")
         std.sys.Fs.remove(target)?
         assert changed(mut w)
         put(target, "b")?
@@ -94,7 +89,7 @@ test "recovers when the configuration's parent directory is recreated" {
         std.sys.Fs.make_dir_all(directory)?
         put(file, "a")?
 
-        let w = Watcher.new(file.clone(), QUICK)
+        let w = Watcher.new(file.clone())
         std.sys.Fs.remove_tree(directory)?
         assert changed(mut w)
         std.sys.Fs.make_dir_all(directory)?
@@ -110,10 +105,11 @@ test "watches additions, edits and deletions inside a directory, and nothing els
     provide { std.sys.Host, Mac } {
         let t = std.r#test.TempDir.with_prefix("skbd")?
         defer std.r#test.TempDir.close_quiet(move t)
-        let directory = std.sys.Fs.resolve(t.path())?
+        let directory = "${std.sys.Fs.resolve(t.path())?}/config"
+        std.sys.Fs.make_dir_all(directory)?
         put("${directory}/10-first", "a")?
 
-        let w = Watcher.new(directory.clone(), QUICK)
+        let w = Watcher.new(directory.clone())
         put("${directory}/20-second", "b")?
         assert changed(mut w)
         append("${directory}/20-second", "c")?
@@ -122,7 +118,7 @@ test "watches additions, edits and deletions inside a directory, and nothing els
         assert changed(mut w)
         let _ = load_source(directory)?
         std.sys.Clock.sleep(std.time.millis(60))
-        assert !w.poll() && !w.take_change()
+        assert w.poll() == Woke {}
         w.close()
     }
 }
@@ -152,9 +148,7 @@ test "commands run in the shell, in order, each in its own process group with ou
         let out = "${t.path()}/out"
         let shell = make_shell("/bin/sh")
         for i in 0..3 {
-            let command = c_copy("echo noise; echo noise >&2; [ $(ps -o pgid= -p $$$$) = $$$$ ] && echo ${i} > '${out}${i}'")
-            launch_soon(shell, command)
-            Mac.free(command)
+            launch_soon(shell, "echo noise; echo noise >&2; [ $(ps -o pgid= -p $$$$) = $$$$ ] && echo ${i} > '${out}${i}'")
         }
         for i in 0..3 {
             let want = "${i}\n"

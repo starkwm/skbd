@@ -1,0 +1,100 @@
+/// Tests of the daemon on a fake Mac, with a real configuration file.
+namespace skbd
+
+priv const CMD_A: macos.hotkeys.Chord = macos.hotkeys.Chord { key: 0, modifiers: macos.keys.Modifiers { bits: macos.keys.LCMD } }
+
+fn a_key_map() -> KeyMap {
+    let keys = KeyMap.new()
+    keys.set("a", 0)
+    keys
+}
+
+/// Starts a daemon on `text`, saved at `path`.
+fn start_on(l: macos.loop.Loop, path: str, text: str) -> Daemon needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, std.sys.Fs, Mac } fails { std.sys.IoError, ConfigError, macos.hotkeys.Error, macos.loop.Error } {
+    std.sys.write_text(path, text)?
+    Daemon.start(l, path.clone(), a_key_map(), Watcher.new(path.clone()), load(path, a_key_map())?)?
+}
+
+/// Handles every waiting event and returns the commands to run, or `stop`.
+fn drain(mut d: Daemon, l: macos.loop.Loop) -> Vec<str> needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, std.sys.Fs, std.sys.Stdio, Mac } fails { macos.loop.Error } {
+    let ran: Vec<str> = []
+    while macos.loop.MainLoop.next(l, .Some(0))? is .Some(event) {
+        match d.handle(l, event) {
+            .Continue => {}
+            .Run { command } => ran.push(command.clone())
+            .Stop => ran.push("stop")
+        }
+    }
+    ran
+}
+
+test "presses run the first matching command, and only passthrough keys are forwarded" {
+    provide { std.sys.Host, macos.fake.Mac, Mac } {
+        let t = std.r#test.TempDir.with_prefix("skbd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let l = macos.loop.MainLoop.open()?
+        defer macos.loop.MainLoop.close(move l)
+        let d = start_on(l, "${t.path()}/skbdrc", ".blocklist [\"Finder\"]\n0x10000: never\ncmd - a: eat\ncmd - a: second\na -> pass\n")?
+        defer d.stop(l)
+
+        let plain = macos.hotkeys.Chord { key: 0, modifiers: NO_MODIFIERS }
+        assert macos.fake.Control.press(CMD_A) == .Swallow
+        assert macos.fake.Control.press(plain) == .Forward
+        assert drain(mut d, l)? == ["eat", "pass"]
+
+        macos.fake.Control.activate(macos.apps.App { pid: 1, name: "Finder", bundle_id: .None, kind: .Regular })
+        assert macos.fake.Control.press(CMD_A) == .Forward
+        assert drain(mut d, l)?.is_empty()
+    }
+}
+
+test "an edit takes effect once it settles, and a waiting press still runs its old command" {
+    provide { std.sys.Host, macos.fake.Mac, Mac } {
+        let t = std.r#test.TempDir.with_prefix("skbd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let path = "${std.sys.Fs.resolve(t.path())?}/skbdrc"
+        let l = macos.loop.MainLoop.open()?
+        defer macos.loop.MainLoop.close(move l)
+        let d = start_on(l, path, "cmd - a: old")?
+        defer d.stop(l)
+        let queue = d.watcher.queue
+
+        std.sys.write_text(path, "cmd - a: new")?
+        macos.fake.Control.ready(queue)
+        assert drain(mut d, l)?.is_empty()
+        macos.fake.Control.advance(DEBOUNCE_NS - 1)
+        let _ = macos.fake.Control.press(CMD_A)
+        assert drain(mut d, l)? == ["old"]
+
+        macos.fake.Control.advance(1)
+        let _ = macos.fake.Control.press(CMD_A)
+        assert drain(mut d, l)? == ["old"]
+        let _ = macos.fake.Control.press(CMD_A)
+        assert drain(mut d, l)? == ["new"]
+
+        std.sys.write_text(path, "nonsense")?
+        macos.fake.Control.ready(queue)
+        let _ = drain(mut d, l)?
+        macos.fake.Control.advance(DEBOUNCE_NS)
+        let _ = drain(mut d, l)?
+        let _ = macos.fake.Control.press(CMD_A)
+        assert drain(mut d, l)? == ["new"]
+    }
+}
+
+test "without permission the daemon does not start" {
+    provide { std.sys.Host, macos.fake.Mac, Mac } {
+        macos.fake.Control.permit(false)
+        let l = macos.loop.MainLoop.open()?
+        defer macos.loop.MainLoop.close(move l)
+        let started = try {
+            let d = Daemon.start(l, "/none", KeyMap.new(), Watcher.new("/none"), Configuration { hot_keys: [], blocked: [] })?
+            d.stop(l)
+            true
+        } catch {
+            macos.hotkeys.Error.NotPermitted | macos.hotkeys.Error.TapFailed => false
+            macos.loop.Error.NotMainThread | macos.loop.Error.AlreadyOpen | macos.loop.Error.WatchFailed | macos.loop.Error.LoopFailed => true
+        }
+        assert !started
+    }
+}

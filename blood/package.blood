@@ -5,16 +5,13 @@ Package {
     entry: "skbd.main"
     ffi: Ffi {
         symbols: [
-            "skbd_*",
-            "CF*",
-            "CGEvent*",
-            "kCFRunLoopDefaultMode",
+            "skbd_launch",
+            "CFDataGetBytePtr",
+            "CFRelease",
             "TIS*",
             "kTIS*",
             "UCKeyTranslate",
             "LMGetKbdType",
-            "objc_*",
-            "sel_registerName",
             "dispatch_*",
             "posix_spawn*",
             "_NSGetEnviron",
@@ -34,10 +31,11 @@ Package {
             "sysctlbyname",
             "write",
         ]
-        macos: Link { frameworks: ["AppKit", "Carbon", "CoreFoundation", "CoreGraphics"] }
+        macos: Link { frameworks: ["Carbon", "CoreFoundation"] }
     }
     batches: [
         Batch { name: "skbd", include: ["src/*.blood"], exclude: ["src/*_tests.blood"] }
         Batch { name: "tests", marks: [.Test, .Leaf], include: ["src/*_tests.blood"] }
     ]
+    deps: [Dep { name: "macos", source: .Git { url: "https://github.com/starkwm/stark-blood.git", tag: "v0.2.0", path: "pkg/macos" }, allow_ffi: true, allow_callbacks: ["stark_macos_app_changed", "stark_macos_ready", "stark_macos_tap"] }]
 }
