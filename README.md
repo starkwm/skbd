@@ -51,6 +51,8 @@ Read the docs on [stark.software/skbd](https://stark.software/skbd/) or browse t
 
 For editor syntax highlighting, see [tree-sitter-skbdrc](https://github.com/starkwm/tree-sitter-skbdrc).
 
+For an experimental port to the Blood language, see [skbd-blood](https://github.com/starkwm/skbd-blood).
+
 ## License
 
 BSD 3-Clause. See [LICENSE](LICENSE).
