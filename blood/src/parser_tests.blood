@@ -1,46 +1,38 @@
 /// Tests for the lexer and parser, driven through `parse`.
 namespace skbd
 
-/// A US layout, so these tests do not depend on the keyboard layout of the machine.
-fn us_keys() -> KeyMap {
-    let keys = KeyMap.new()
-    let typed = "abcdefghijklmnopqrstuvwxyz0123456789`=-][';\\,/."
-    for i in 0..typed.len() { keys.set(typed[i..i + 1].clone(), LAYOUT_KEYS[i].to_u32()) }
-    keys
-}
-
 fn bits(b: u32) -> macos.keys.Modifiers { macos.keys.Modifiers { bits: b } }
 
-fn key_of(source: str) -> u32 fails { ParseError } { parse(source, us_keys())?.hot_keys[0].key }
+fn key_of(source: str) -> u32 fails { ParseError } { parse(source, macos.fake.us_layout())?.hot_keys[0].key }
 
 fn command_of(source: str) -> str fails { ParseError } {
-    let config = parse(source, us_keys())?
+    let config = parse(source, macos.fake.us_layout())?
     config.hot_keys[0].command.clone()
 }
 
-fn modifiers_of(source: str) -> macos.keys.Modifiers fails { ParseError } { parse(source, us_keys())?.hot_keys[0].modifiers }
+fn modifiers_of(source: str) -> macos.keys.Modifiers fails { ParseError } { parse(source, macos.fake.us_layout())?.hot_keys[0].modifiers }
 
 fn refusal(source: str) -> Option<ParseError> {
     try {
-        let _ = parse(source, us_keys())?
+        let _ = parse(source, macos.fake.us_layout())?
         Option<ParseError>.None
     } catch { e => Option.Some(e) }
 }
 
 test "empty input and comments make an empty configuration" {
-    let empty = parse("", us_keys())?
+    let empty = parse("", macos.fake.us_layout())?
     assert empty.hot_keys.is_empty() && empty.blocked.is_empty()
 
     let source: str = ""
     for _ in 0..10000 { source.push("# comment\n") }
     source.push("a: echo hello")
-    let config = parse(source, us_keys())?
+    let config = parse(source, macos.fake.us_layout())?
     assert config.hot_keys.len() == 1
     assert config.hot_keys[0] == HotKey { modifiers: NO_MODIFIERS, key: 0, command: "echo hello", passthrough: false }
 }
 
 test "keys without modifiers" {
-    let config = parse("space: s\na: a\n0x31: h\n-: m\n[: l\n]: r\n", us_keys())?
+    let config = parse("space: s\na: a\n0x31: h\n-: m\n[: l\n]: r\n", macos.fake.us_layout())?
     let codes = [k.key for k in config.hot_keys]
     assert codes == [0x31, 0x00, 0x31, 0x1B, 0x21, 0x1E]
     for k in config.hot_keys { assert k.modifiers == NO_MODIFIERS }
@@ -85,7 +77,7 @@ test "a backslash continues the command on the next line" {
 }
 
 test "an indented command may start on a following line" {
-    let config = parse("cmd - a:\n\n    echo \\\n      \"a\"\ncmd - b ->\n\techo \"b\"\n.blocklist [\"Finder\"]\n", us_keys())?
+    let config = parse("cmd - a:\n\n    echo \\\n      \"a\"\ncmd - b ->\n\techo \"b\"\n.blocklist [\"Finder\"]\n", macos.fake.us_layout())?
     assert config.hot_keys.len() == 2
     assert config.hot_keys[0].command == "echo \\\n      \"a\"" && !config.hot_keys[0].passthrough
     assert config.hot_keys[1].command == "echo \"b\"" && config.hot_keys[1].passthrough
@@ -93,19 +85,19 @@ test "an indented command may start on a following line" {
 }
 
 test "CRLF line endings end a command as LF does" {
-    let config = parse("# c\r\na: one\r\nb:\r\n  two \\\r\n  more\r\n", us_keys())?
+    let config = parse("# c\r\na: one\r\nb:\r\n  two \\\r\n  more\r\n", macos.fake.us_layout())?
     assert config.hot_keys[0].command == "one"
     assert config.hot_keys[1].command == "two \\\r\n  more"
 }
 
 test "the arrow passes the key through" {
-    let config = parse("lctrl - space-> echo pass\nrcmd - a: echo eat\n", us_keys())?
+    let config = parse("lctrl - space-> echo pass\nrcmd - a: echo eat\n", macos.fake.us_layout())?
     assert config.hot_keys[0].passthrough && config.hot_keys[0].command == "echo pass"
     assert !config.hot_keys[1].passthrough
 }
 
 test "the last block list replaces the earlier ones" {
-    let config = parse(".blocklist [\n \"Safari\"\n \"Terminal\"\n]\nlctrl - space: x\n.blocklist [ \"Finder\" ]", us_keys())?
+    let config = parse(".blocklist [\n \"Safari\"\n \"Terminal\"\n]\nlctrl - space: x\n.blocklist [ \"Finder\" ]", macos.fake.us_layout())?
     assert config.blocked == ["Finder"]
     assert config.hot_keys.len() == 1
 }
@@ -135,12 +127,4 @@ test "malformed configurations are refused with the matching error" {
     assert refusal("cmd - a:\n.blocklist [\"Finder\"]") == .Some(.InvalidCommand)
     assert refusal("cmd - a ->\n\ncmd - b: echo b") == .Some(.InvalidCommand)
     assert refusal("a: echo a\n\u{0}b: echo b") == .Some(.UnexpectedNullCharacter)
-}
-
-test "the current layout types letters and digits" {
-    provide { Mac, std.Unsafe } {
-        let keys = KeyMap.current()
-        assert keys.code("a").is_some() && keys.code("1").is_some()
-        assert keys.code("ж").is_none()
-    }
 }

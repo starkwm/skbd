@@ -1,4 +1,4 @@
-/// Every C, CoreFoundation and Carbon call `skbd` itself makes, and the few helpers that move text across that boundary. Handles C owns are plain addresses here.
+/// Every C call `skbd` itself makes, and the few helpers that move text across that boundary. Handles C owns are plain addresses here.
 namespace skbd
 
 /// `struct kevent` from `<sys/event.h>`.
@@ -48,16 +48,6 @@ pub shareable extern service Mac {
     fn queue_async(queue: u64, context: u64, work: std.ffi.CFn<fn(u64)>) = "dispatch_async_f"
     @c_symbol("skbd_launch")
     fn launch_work() -> std.ffi.CFn<fn(u64)>
-
-    fn release(object: u64) = "CFRelease"
-    fn data_bytes(data: u64) -> u64 = "CFDataGetBytePtr"
-
-    fn input_source() -> u64 = "TISCopyCurrentASCIICapableKeyboardLayoutInputSource"
-    fn input_property(source: u64, key: u64) -> u64 = "TISGetInputSourceProperty"
-    @c_symbol("kTISPropertyUnicodeKeyLayoutData")
-    fn layout_property() -> std.ffi.Ptr<u64>
-    fn keyboard_type() -> u8 = "LMGetKbdType"
-    fn key_translate(layout: u64, key: u16, action: u16, modifiers: u32, keyboard: u32, options: u32, mut dead_keys: u32, capacity: u64, mut length: u64, text: u64) -> i32 = "UCKeyTranslate"
 }
 
 /// A `malloc`ed copy of `text`, ending at its first NUL, that lives until `Mac.free`.
