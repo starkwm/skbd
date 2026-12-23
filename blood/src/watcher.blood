@@ -1,0 +1,129 @@
+/// Watches a configuration path, and the signals that end the daemon, on one `kqueue`.
+namespace skbd
+
+priv const FILTER_VNODE: i16 = -4
+priv const FILTER_SIGNAL: i16 = -6
+priv const EV_ADD_CLEAR: u16 = 0x21
+/// Delete, write, extend, attribute, link, rename and revoke.
+priv const NOTE_ANY: u32 = 0x7F
+/// `O_EVTONLY | O_CLOEXEC`: watch without counting as a reader.
+priv const OPEN_TO_WATCH: i32 = 0x0100_8000
+priv const MAX_SYMLINK_HOPS: u64 = 32
+
+pub const SIGINT: i32 = 2
+pub const SIGTERM: i32 = 15
+pub const SIGCHLD: i32 = 20
+priv const SIG_IGN: u64 = 1
+
+pub struct Watcher {
+    pub queue: i32,
+    priv path: str,
+    priv debounce_ns: u64,
+    priv open: Vec<i32>,
+    /// When the pending change is due, once events have been quiet for the debounce interval.
+    priv due_at: Option<u64>,
+}
+
+/// Starts watching `path`, which must be absolute and normalized.
+pub fn Watcher.new(move path: str, debounce_ns: u64) -> Watcher needs { Mac, std.sys.Fs } {
+    let w = Watcher { queue: Mac.kqueue(), path: move path, debounce_ns, open: [], due_at: .None }
+    w.rebuild()
+    w
+}
+
+pub fn Watcher.close(move w: Watcher) needs { Mac } {
+    for fd in w.open { let _ = Mac.close(fd) }
+    let _ = Mac.close(w.queue)
+}
+
+/// Reports `number` through `poll` instead of ending the process.
+pub fn Watcher.catch_signal(w: Watcher, number: i32) needs { Mac } {
+    let _ = Mac.signal(number, SIG_IGN)
+    w.add(Kevent { ident: number.to_u64(), filter: FILTER_SIGNAL, flags: EV_ADD_CLEAR })
+}
+
+/// Takes every waiting event without blocking. Returns whether a caught signal arrived.
+pub fn Watcher.poll(mut w: Watcher) -> bool needs { Mac, std.sys.Clock } {
+    let signalled = false
+    let event = Kevent {}
+    while Mac.kevent(w.queue, Kevent {}, 0, mut event, 1, Timespec {}) > 0 {
+        if event.filter == FILTER_SIGNAL {
+            signalled = true
+        } else {
+            w.due_at = .Some(std.sys.Clock.now() + w.debounce_ns)
+        }
+    }
+    signalled
+}
+
+/// Nanoseconds until the pending change is due, or `None` when nothing is pending.
+pub fn Watcher.remaining(w: Watcher) -> Option<u64> needs { std.sys.Clock } {
+    let .Some(due) = w.due_at else { return .None }
+    let now = std.sys.Clock.now()
+    .Some(if due > now { due - now } else { 0 })
+}
+
+/// Whether a change has settled. Watches are renewed first, so an edit made after this answer
+/// raises a new change.
+pub fn Watcher.take_change(mut w: Watcher) -> bool needs { Mac, std.sys.Fs, std.sys.Clock } {
+    if !(w.remaining() is .Some(0)) { return false }
+    w.due_at = .None
+    w.rebuild()
+    true
+}
+
+priv fn Watcher.add(w: Watcher, change: Kevent) needs { Mac } {
+    let ignored = Kevent {}
+    let _ = Mac.kevent(w.queue, change, 1, mut ignored, 0, Timespec {})
+}
+
+priv fn Watcher.rebuild(mut w: Watcher) needs { Mac, std.sys.Fs } {
+    for fd in w.open { let _ = Mac.close(fd) }
+    w.open.clear()
+    for path in watched_paths(w.path) {
+        let fd = provide { std.mem.Arena } {
+            try { Mac.open(std.ffi.CStr.from_str(path)?, OPEN_TO_WATCH) } catch { std.Malformed { .. } => -1 }
+        }
+        if fd >= 0 {
+            w.add(Kevent { ident: fd.to_u64(), filter: FILTER_VNODE, flags: EV_ADD_CLEAR, fflags: NOTE_ANY })
+            w.open.push(fd)
+        }
+    }
+}
+
+/// Everything whose change can alter the configuration at `path`: each symlink's directory, so
+/// repointing it or recreating a missing target is seen, then the target and, for a directory,
+/// its files.
+pub fn watched_paths(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let paths: Vec<str> = []
+    let current = path.clone()
+    for _ in 0..MAX_SYMLINK_HOPS {
+        let parent = std.path.parent(current) ?? "/"
+        push_new(mut paths, existing_ancestor(parent))
+        let link = std.sys.Fs.read_link(current) ?? ""
+        if link.is_empty() { break }
+        current = std.path.normalize(std.path.join(parent, link))
+    }
+    let kind = follow(current) catch { std.sys.IoError { .. } => return paths }
+    push_new(mut paths, current)
+    if kind is .Dir {
+        let files = regular_files(current) catch { std.sys.IoError { .. } => return paths }
+        for file in files { push_new(mut paths, file) }
+    }
+    paths
+}
+
+/// A removed directory cannot be watched, so this finds the closest ancestor that still exists.
+priv fn existing_ancestor(path: str) -> str needs { std.sys.Fs } {
+    let current = path.clone()
+    while current != "/" {
+        let missing = try { let _ = follow(current)?; false } catch { std.sys.IoError { .. } => true }
+        if !missing { break }
+        current = std.path.parent(current) ?? "/"
+    }
+    current
+}
+
+priv fn push_new(mut paths: Vec<str>, path: str) {
+    if !paths.contains(path) { paths.push(path.clone()) }
+}

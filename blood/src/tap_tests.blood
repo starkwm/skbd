@@ -1,0 +1,80 @@
+/// Tests for publishing bindings and judging real `CGEvent`s. No event tap is created.
+namespace skbd
+
+priv const CMD_HELD: u64 = 0x100000
+
+fn binding(modifiers: u32, key: u32, command: str, passthrough: bool) -> HotKey {
+    HotKey { modifiers: Modifiers { bits: modifiers }, key, command: command.clone(), passthrough }
+}
+
+/// What a press of `key` holding `flags` does: `""` when ignored, else the command, ending in
+/// `>` when the application also sees the key.
+fn press(live: u64, key: u16, flags: u64, blocked: bool) -> str needs { Mac, std.Unsafe } {
+    let event = Mac.event_create_key(0, key, true)
+    defer Mac.release(event)
+    Mac.event_set_flags(event, flags)
+    let verdict = judge(live, event) { _names, _count => blocked }
+    match verdict {
+        .Ignore => ""
+        .Run { command, forward } => if forward { "${text_at(command)}>" } else { text_at(command) }
+    }
+}
+
+test "a match runs its command, and passthrough forwards the key" {
+    provide { Mac, std.Unsafe } {
+        let live = make_live(0)
+        publish(live, Configuration { hot_keys: [binding(CMD, 0, "eat", false), binding(0, 1, "pass", true)], blocked: [] })
+        assert press(live, 0, CMD_HELD, false) == "eat"
+        assert press(live, 1, 0, false) == "pass>"
+        assert press(live, 0, 0, false) == ""
+        assert press(live, 2, CMD_HELD, false) == ""
+    }
+}
+
+test "the first matching binding wins" {
+    provide { Mac, std.Unsafe } {
+        let live = make_live(0)
+        publish(live, Configuration { hot_keys: [binding(CMD, 0, "first", true), binding(CMD, 0, "second", false)], blocked: [] })
+        assert press(live, 0, CMD_HELD, false) == "first>"
+    }
+}
+
+test "publishing replaces every earlier binding" {
+    provide { Mac, std.Unsafe } {
+        let live = make_live(0)
+        assert press(live, 0, 0, false) == ""
+        publish(live, Configuration { hot_keys: [binding(0, 0, "old", false)], blocked: ["Finder"] })
+        publish(live, Configuration { hot_keys: [binding(0, 1, "new", false)], blocked: [] })
+        assert press(live, 0, 0, false) == ""
+        assert press(live, 1, 0, true) == "new"
+    }
+}
+
+test "a blocked application keeps its keys" {
+    provide { Mac, std.Unsafe } {
+        let live = make_live(0)
+        publish(live, Configuration { hot_keys: [binding(CMD, 0, "run", false)], blocked: ["Terminal"] })
+        assert press(live, 0, CMD_HELD, true) == ""
+        assert press(live, 0, CMD_HELD, false) == "run"
+    }
+}
+
+test "blocked names match whole, by case, and in either Unicode form" {
+    provide { Mac, std.Unsafe } {
+        let names = Mac.calloc(2, 8)
+        store_word(names, cf_string("Finder"))
+        store_word(names + 8, cf_string("Caf\u{e9}"))
+        assert contains_name(names, 2, cf_string("Finder"))
+        assert contains_name(names, 2, cf_string("Cafe\u{301}"))
+        assert !contains_name(names, 2, cf_string("finder"))
+        assert !contains_name(names, 2, cf_string("Find"))
+    }
+}
+
+test "the current layout types letters and digits" {
+    provide { Mac, std.Unsafe } {
+        let keys = KeyMap.current()
+        assert keys.code("a").is_some() && keys.code("1").is_some()
+        assert keys.code("ж").is_none()
+    }
+}

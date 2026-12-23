@@ -1,0 +1,43 @@
+/// `skbd`: the keyboard shortcut daemon for macOS, in pure Blood with no C sources.
+Package {
+    name: "skbd"
+    src: "src"
+    entry: "skbd.main"
+    ffi: Ffi {
+        symbols: [
+            "skbd_*",
+            "CF*",
+            "CGEvent*",
+            "kCFRunLoopDefaultMode",
+            "TIS*",
+            "kTIS*",
+            "UCKeyTranslate",
+            "LMGetKbdType",
+            "objc_*",
+            "sel_registerName",
+            "dispatch_*",
+            "posix_spawn*",
+            "_NSGetEnviron",
+            "_NSGetExecutablePath",
+            "calloc",
+            "close",
+            "confstr",
+            "free",
+            "getpwuid",
+            "geteuid",
+            "kevent",
+            "kqueue",
+            "open",
+            "signal",
+            "strdup",
+            "strlen",
+            "sysctlbyname",
+            "write",
+        ]
+        macos: Link { frameworks: ["AppKit", "Carbon", "CoreFoundation", "CoreGraphics"] }
+    }
+    batches: [
+        Batch { name: "skbd", include: ["src/*.blood"], exclude: ["src/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["src/*_tests.blood"] }
+    ]
+}

@@ -1,0 +1,123 @@
+/// Every C, CoreFoundation, CoreGraphics, Carbon and Objective-C call `skbd` makes, and the few
+/// helpers that move text across that boundary. Handles C owns are plain addresses here.
+namespace skbd
+
+/// `struct kevent` from `<sys/event.h>`.
+@repr(C) @derive(Copy)
+pub struct Kevent {
+    ident: u64 = 0,
+    filter: i16 = 0,
+    flags: u16 = 0,
+    fflags: u32 = 0,
+    data: i64 = 0,
+    udata: u64 = 0,
+}
+
+@repr(C) @derive(Copy)
+pub struct Timespec { seconds: i64 = 0, nanoseconds: i64 = 0 }
+
+pub shareable extern service Mac {
+    fn calloc(count: u64, size: u64) -> u64 = "calloc"
+    fn free(address: u64) = "free"
+    fn strdup(text: std.ffi.CStr) -> u64 = "strdup"
+    fn strdup_at(text: u64) -> u64 = "strdup"
+    fn strlen(text: u64) -> u64 = "strlen"
+    fn open(path: std.ffi.CStr, flags: i32) -> i32 = "open"
+    fn close(fd: i32) -> i32 = "close"
+    fn write_text(fd: i32, text: std.ffi.CStr, length: u64) -> i64 = "write"
+    fn write_at(fd: i32, text: u64, length: u64) -> i64 = "write"
+    fn signal(number: i32, handler: u64) -> u64 = "signal"
+    fn confstr(name: i32, buffer: u64, length: u64) -> u64 = "confstr"
+    fn geteuid() -> u32 = "geteuid"
+    fn getpwuid(uid: u32) -> u64 = "getpwuid"
+    fn sysctlbyname(name: std.ffi.CStr, old: u64, mut old_length: u64, new: u64, new_length: u64) -> i32 = "sysctlbyname"
+    fn executable_path(buffer: u64, mut size: u32) -> i32 = "_NSGetExecutablePath"
+    fn environ() -> u64 = "_NSGetEnviron"
+
+    fn kqueue() -> i32 = "kqueue"
+    fn kevent(kq: i32, change: Kevent, changes: i32, mut event: Kevent, events: i32, timeout: Timespec) -> i32 = "kevent"
+
+    fn spawn(pid: u64, path: u64, actions: u64, attributes: u64, argv: u64, envp: u64) -> i32 = "posix_spawn"
+    fn spawn_actions_init(actions: u64) -> i32 = "posix_spawn_file_actions_init"
+    fn spawn_actions_open(actions: u64, fd: i32, path: std.ffi.CStr, flags: i32, mode: u16) -> i32 = "posix_spawn_file_actions_addopen"
+    fn spawn_actions_inherit(actions: u64, fd: i32) -> i32 = "posix_spawn_file_actions_addinherit_np"
+    fn spawn_attributes_init(attributes: u64) -> i32 = "posix_spawnattr_init"
+    fn spawn_attributes_flags(attributes: u64, flags: i16) -> i32 = "posix_spawnattr_setflags"
+    fn spawn_attributes_group(attributes: u64, group: i32) -> i32 = "posix_spawnattr_setpgroup"
+    fn spawn_attributes_mask(attributes: u64, set: u64) -> i32 = "posix_spawnattr_setsigmask"
+    fn spawn_attributes_defaults(attributes: u64, set: u64) -> i32 = "posix_spawnattr_setsigdefault"
+
+    fn queue_create(label: std.ffi.CStr, attributes: u64) -> u64 = "dispatch_queue_create"
+    fn queue_async(queue: u64, context: u64, work: std.ffi.CFn<fn(u64)>) = "dispatch_async_f"
+    @c_symbol("skbd_launch")
+    fn launch_work() -> std.ffi.CFn<fn(u64)>
+
+    fn release(object: u64) = "CFRelease"
+    fn string_create(allocator: u64, text: std.ffi.CStr, encoding: u32) -> u64 = "CFStringCreateWithCString"
+    fn string_compare(a: u64, b: u64, options: u64) -> i64 = "CFStringCompare"
+    fn data_bytes(data: u64) -> u64 = "CFDataGetBytePtr"
+
+    @c_symbol("kCFRunLoopDefaultMode")
+    fn default_mode() -> std.ffi.Ptr<u64>
+    fn main_loop() -> u64 = "CFRunLoopGetMain"
+    fn loop_run(mode: u64, seconds: f64, return_after_source: u8) -> i32 = "CFRunLoopRunInMode"
+    fn loop_stop(run_loop: u64) = "CFRunLoopStop"
+    fn loop_add(run_loop: u64, source: u64, mode: u64) = "CFRunLoopAddSource"
+
+    fn descriptor_create(allocator: u64, fd: i32, close_on_invalidate: u8, callback: std.ffi.CFn<fn(u64, u64, u64)>, context: u64) -> u64 = "CFFileDescriptorCreate"
+    fn descriptor_enable(descriptor: u64, callbacks: u64) = "CFFileDescriptorEnableCallBacks"
+    fn descriptor_source(allocator: u64, descriptor: u64, order: i64) -> u64 = "CFFileDescriptorCreateRunLoopSource"
+    @c_symbol("skbd_wake")
+    fn wake_callback() -> std.ffi.CFn<fn(u64, u64, u64)>
+
+    fn tap_create(location: u32, placement: u32, options: u32, events: u64, callback: std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>, context: u64) -> u64 = "CGEventTapCreate"
+    fn tap_enable(tap: u64, enable: bool) = "CGEventTapEnable"
+    fn tap_source(allocator: u64, tap: u64, order: i64) -> u64 = "CFMachPortCreateRunLoopSource"
+    @c_symbol("skbd_tap")
+    fn tap_callback() -> std.ffi.CFn<fn(u64, u32, u64, u64) -> u64>
+    fn event_flags(event: u64) -> u64 = "CGEventGetFlags"
+    fn event_set_flags(event: u64, flags: u64) = "CGEventSetFlags"
+    fn event_field(event: u64, field: u32) -> i64 = "CGEventGetIntegerValueField"
+    fn event_create_key(source: u64, key: u16, down: bool) -> u64 = "CGEventCreateKeyboardEvent"
+
+    fn input_source() -> u64 = "TISCopyCurrentASCIICapableKeyboardLayoutInputSource"
+    fn input_property(source: u64, key: u64) -> u64 = "TISGetInputSourceProperty"
+    @c_symbol("kTISPropertyUnicodeKeyLayoutData")
+    fn layout_property() -> std.ffi.Ptr<u64>
+    fn keyboard_type() -> u8 = "LMGetKbdType"
+    fn key_translate(layout: u64, key: u16, action: u16, modifiers: u32, keyboard: u32, options: u32, mut dead_keys: u32, capacity: u64, mut length: u64, text: u64) -> i32 = "UCKeyTranslate"
+
+    fn class(name: std.ffi.CStr) -> u64 = "objc_getClass"
+    fn selector(name: std.ffi.CStr) -> u64 = "sel_registerName"
+    fn send(object: u64, selector: u64) -> u64 = "objc_msgSend"
+    fn pool_push() -> u64 = "objc_autoreleasePoolPush"
+    fn pool_pop(pool: u64) = "objc_autoreleasePoolPop"
+}
+
+priv const UTF8: u32 = 0x0800_0100
+
+/// A `malloc`ed copy of `text`, ending at its first NUL, that lives until `Mac.free`.
+pub fn c_copy(text: str) -> u64 needs { Mac } {
+    provide { std.mem.Arena } {
+        try { Mac.strdup(std.ffi.CStr.from_str(text)?) } catch { std.Malformed { .. } => 0 }
+    }
+}
+
+/// A `CFString` the caller releases, or 0 when `text` holds a NUL.
+pub fn cf_string(text: str) -> u64 needs { Mac } {
+    provide { std.mem.Arena } {
+        try { Mac.string_create(0, std.ffi.CStr.from_str(text)?, UTF8) } catch { std.Malformed { .. } => 0 }
+    }
+}
+
+/// The NUL-terminated text at `address`, with invalid UTF-8 replaced.
+pub fn text_at(address: u64) -> str needs { Mac, std.Unsafe } {
+    let bytes: Vec<u8> = []
+    let from = std.ffi.Ptr.from_raw<u8>(address)
+    for i in 0..Mac.strlen(address) { bytes.push(from.read_at(i)) }
+    std.text.from_utf8_lossy(bytes)
+}
+
+pub fn load_word(address: u64) -> u64 needs { std.Unsafe } { std.ffi.Ptr.from_raw<u64>(address).read() }
+
+pub fn store_word(address: u64, value: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(address).write(value) }

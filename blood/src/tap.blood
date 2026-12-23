@@ -1,0 +1,154 @@
+/// The keyboard event tap: matches key presses against the live bindings.
+namespace skbd
+
+priv const KEY_DOWN: u32 = 10
+priv const TAP_DISABLED_BY_TIMEOUT: u32 = 0xFFFF_FFFE
+priv const TAP_DISABLED_BY_USER_INPUT: u32 = 0xFFFF_FFFF
+priv const FIELD_KEYCODE: u32 = 9
+/// `kCFCompareNonliteral`: composed and decomposed spellings are equal.
+priv const COMPARE_NONLITERAL: u64 = 16
+
+/// A `HotKey` in C memory. `command` is a C string.
+@repr(C) @derive(Copy)
+priv struct Binding { key: u32, modifiers: u32, passthrough: u64, command: u64 }
+
+/// What the tap callback reads, at one address for the life of the process. The callback and
+/// `publish` both run on the main thread, so a press never sees a half-replaced configuration.
+@repr(C) @derive(Copy)
+priv struct Live {
+    bindings: u64,
+    binding_count: u64,
+    blocked: u64,
+    blocked_count: u64,
+    port: u64,
+    shell: u64,
+}
+
+@derive(Copy, Eq, Show)
+pub enum Verdict {
+    /// Leave the event alone.
+    Ignore,
+    /// Run the C string at `command`; the application sees the event only if `forward`.
+    Run { command: u64, forward: bool },
+}
+
+/// Whether the frontmost application's localized name is one of the `count` `CFString`s at
+/// `names`.
+pub fn frontmost_is_one_of(names: u64, count: u64) -> bool needs { Mac, std.Unsafe } {
+    let pool = Mac.pool_push()
+    defer Mac.pool_pop(pool)
+    let workspace = Mac.send(Mac.class(c"NSWorkspace"), Mac.selector(c"sharedWorkspace"))
+    let application = Mac.send(workspace, Mac.selector(c"frontmostApplication"))
+    let name = Mac.send(application, Mac.selector(c"localizedName"))
+    name != 0 && contains_name(names, count, name)
+}
+
+/// The address of a `Live` with no bindings, whose commands run through `shell`.
+pub fn make_live(shell: u64) -> u64 needs { Mac, std.Unsafe } {
+    let live = Mac.calloc(1, std.mem.size_of<Live>())
+    std.ffi.MutPtr.from_raw<Live>(live).write(Live {
+        bindings: 0, binding_count: 0, blocked: 0, blocked_count: 0, port: 0, shell
+    })
+    live
+}
+
+/// Replaces the live configuration and frees the one it had.
+pub fn publish(live: u64, config: Configuration) needs { Mac, std.Unsafe } {
+    let at = std.ffi.MutPtr.from_raw<Live>(live)
+    let old = at.read()
+
+    let count = config.hot_keys.len()
+    let bindings = Mac.calloc(count + 1, std.mem.size_of<Binding>())
+    let binding_at = std.ffi.MutPtr.from_raw<Binding>(bindings)
+    for i in 0..count {
+        let k = config.hot_keys[i]
+        binding_at.write_at(i, Binding {
+            key: k.key
+            modifiers: k.modifiers.bits
+            passthrough: if k.passthrough { 1 } else { 0 }
+            command: c_copy(k.command)
+        })
+    }
+
+    let blocked_count = config.blocked.len()
+    let blocked = Mac.calloc(blocked_count + 1, 8)
+    for i in 0..blocked_count { store_word(blocked + i * 8, cf_string(config.blocked[i])) }
+
+    at.write(Live { bindings, binding_count: count, blocked, blocked_count, ..old })
+
+    let old_binding = std.ffi.Ptr.from_raw<Binding>(old.bindings)
+    for i in 0..old.binding_count { Mac.free(old_binding.read_at(i).command) }
+    for i in 0..old.blocked_count {
+        let name = load_word(old.blocked + i * 8)
+        if name != 0 { Mac.release(name) }
+    }
+    Mac.free(old.bindings)
+    Mac.free(old.blocked)
+}
+
+/// Starts the tap on the main run loop. False when macOS refuses it, usually for want of
+/// Accessibility permission.
+pub fn start_tap(live: u64) -> bool needs { Mac, std.Unsafe } {
+    // The HID event tap, ahead of other taps, allowed to drop events.
+    let port = Mac.tap_create(0, 0, 0, 1u64 << KEY_DOWN.to_u64(), Mac.tap_callback(), live)
+    if port == 0 { return false }
+    let at = std.ffi.MutPtr.from_raw<Live>(live)
+    at.write(Live { port, ..at.read() })
+    Mac.loop_add(Mac.main_loop(), Mac.tap_source(0, port, 0), Mac.default_mode().read())
+    Mac.tap_enable(port, true)
+    true
+}
+
+/// Decides what a key press does. The first matching binding wins, and the frontmost application
+/// is looked up only for a match and only when something is blocked: it asks another process.
+/// `is_blocked` does that lookup, given the blocked names and their count.
+pub fn judge(live: u64, event: u64, is_blocked: (u64, u64) -> bool) -> Verdict needs { Mac, std.Unsafe } {
+    let state = std.ffi.Ptr.from_raw<Live>(live).read()
+    let key = Mac.event_field(event, FIELD_KEYCODE)
+    let held = Modifiers.from_event(Mac.event_flags(event))
+    let bindings = std.ffi.Ptr.from_raw<Binding>(state.bindings)
+    for i in 0..state.binding_count {
+        let b = bindings.read_at(i)
+        let wanted = Modifiers { bits: b.modifiers }
+        if b.key.to_i64() == key && wanted.matches(held) {
+            if state.blocked_count > 0 && is_blocked(state.blocked, state.blocked_count) { return .Ignore }
+            return .Run { command: b.command, forward: b.passthrough != 0 }
+        }
+    }
+    .Ignore
+}
+
+pub fn contains_name(names: u64, count: u64, name: u64) -> bool needs { Mac, std.Unsafe } {
+    for i in 0..count {
+        let blocked = load_word(names + i * 8)
+        if blocked != 0 && Mac.string_compare(blocked, name, COMPARE_NONLITERAL) == 0 { return true }
+    }
+    false
+}
+
+/// `CGEventTapCallBack`: returns the event to pass it on, or 0 to drop it.
+@c_fn("skbd_tap")
+priv fn on_event(_proxy: u64, kind: u32, event: u64, live: u64) -> u64 {
+    provide { Mac, std.Unsafe } {
+        let state = std.ffi.Ptr.from_raw<Live>(live).read()
+        if kind == KEY_DOWN {
+            let verdict = judge(live, event) { names, count => frontmost_is_one_of(names, count) }
+            match verdict {
+                .Ignore => event
+                .Run { command, forward } => {
+                    launch_soon(state.shell, command)
+                    if forward { event } else { 0 }
+                }
+            }
+        } else {
+            if kind == TAP_DISABLED_BY_TIMEOUT {
+                let _ = Mac.write_text(2, c"event tap disabled by timeout, re-enabling\n", 43)
+                Mac.tap_enable(state.port, true)
+            } else if kind == TAP_DISABLED_BY_USER_INPUT {
+                let _ = Mac.write_text(2, c"event tap disabled by user input, re-enabling\n", 46)
+                Mac.tap_enable(state.port, true)
+            }
+            event
+        }
+    }
+}

@@ -1,0 +1,72 @@
+/// Command-line options.
+namespace skbd
+
+pub const VERSION: str = "v0.0.11"
+
+priv const USAGE: str = "skbd [--config <path>] [--version]"
+
+pub const HELP: str = "USAGE: ${USAGE}\n\nOPTIONS:\n  -c, --config <path>     Path to a configuration file or directory\n  -v, --version           Show version information\n  -h, --help              Show help information.\n\n"
+
+@derive(Eq, Show)
+pub enum Request {
+    Run { config: Option<str> },
+    Version,
+    Help,
+}
+
+/// Arguments that make no sense; `message` is ready to print.
+@derive(Eq, Show)
+pub struct UsageError { pub message: str }
+
+/// `--help` wins over everything, including mistakes elsewhere on the line.
+pub fn parse_arguments(words: Vec<str>) -> Request fails { UsageError } {
+    for word in words {
+        if word == "--" { break }
+        if word == "--help" || (is_flag_group(word) && word.contains("h")) { return .Help }
+    }
+
+    let config: Option<str> = .None
+    let version = false
+    let i: u64 = 0
+    while i < words.len() {
+        let word = words[i].clone()
+        i += 1
+        if word == "--version" || is_flag_group(word) {
+            version = true
+        } else if word == "-c" || word == "--config" {
+            if i >= words.len() || (words[i].len() > 1 && words[i].starts_with("-")) { fail missing_value(word) }
+            config = .Some(words[i].clone())
+            i += 1
+        } else if word.starts_with("--config=") {
+            if word.len() == 9 { fail missing_value("--config") }
+            config = .Some(word[9..].clone())
+        } else if word.starts_with("-c=") {
+            if word.len() == 3 { fail missing_value("-c") }
+            config = .Some(word[3..].clone())
+        } else if word == "--" {
+            if i < words.len() { fail unexpected(words[i]) }
+        } else if word.len() > 1 && word.starts_with("-") {
+            fail UsageError { message: "Error: Unknown option '${word}'\n${usage_tail()}" }
+        } else {
+            fail unexpected(word)
+        }
+    }
+    if version { .Version } else { .Run { config: move config } }
+}
+
+/// Whether `word` is one dash and then only the flags `v` and `h`, as in `-v` or `-vh`.
+priv fn is_flag_group(word: str) -> bool {
+    if word.len() < 2 || word.byte(0) != '-' { return false }
+    for i in 1..word.len() { if word.byte(i) != 'v' && word.byte(i) != 'h' { return false } }
+    true
+}
+
+priv fn missing_value(option: str) -> UsageError {
+    UsageError { message: "Error: Missing value for '${option} <path>'\nHelp:  ${option} <path>  Path to a configuration file or directory\n${usage_tail()}" }
+}
+
+priv fn unexpected(word: str) -> UsageError {
+    UsageError { message: "Error: Unexpected argument '${word}'\n${usage_tail()}" }
+}
+
+priv fn usage_tail() -> str { "Usage: ${USAGE}\n  See 'skbd --help' for more information." }

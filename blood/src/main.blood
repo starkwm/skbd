@@ -1,0 +1,101 @@
+/// `skbd` binds keyboard shortcuts to shell commands.
+namespace skbd
+
+priv const DEBOUNCE_NS: u64 = 200_000_000
+priv const FOREVER: f64 = 1.0e10
+priv const READ_CALLBACK: u64 = 1
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.sys.FsSys, Mac, std.Unsafe } {
+        let request = try { parse_arguments(std.os.args())? } catch {
+            UsageError { message } => {
+                std.sys.Stdio.eprintln(message)
+                return 64
+            }
+        }
+        match request {
+            .Help => print(HELP)
+            .Version => print("skbd ${VERSION}\n")
+            .Run { config } => {
+                let path = match config {
+                    .Some(given) => given.clone()
+                    .None => std.path.join(home_directory(), ".config/skbd/skbdrc")
+                }
+                run(absolute(path), default_lock_path())
+            }
+        }
+    }
+}
+
+priv fn print(text: str) -> u8 needs { std.sys.Stdio } {
+    try { std.sys.Stdio.write_out(text)?; 0 } catch { std.sys.IoError { .. } => 1 }
+}
+
+priv fn absolute(path: str) -> str needs { std.sys.FsSys } {
+    std.path.normalize(std.path.join(std.sys.cwd() ?? "/", path))
+}
+
+/// Runs the daemon until SIGINT or SIGTERM. Returns the exit status.
+pub fn run(config_path: str, lock_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, std.sys.Clock, Mac, std.Unsafe } {
+    let lock: std.os.Fd = try { acquire_lock(lock_path)? } catch {
+        e => {
+            std.sys.Stdio.eprintln(match e {
+                .AlreadyLocked => "skbd is already running"
+                .OpenFailed => "failed to acquire lock: failed to open lock file"
+                .LockFailed => "failed to acquire lock: failed to acquire lock"
+            })
+            return 1
+        }
+    }
+    defer std.sys.Fs.close_quiet(move lock)
+
+    let keys = KeyMap.current()
+    let config = try { load(config_path, keys)? } catch {
+        e => {
+            std.sys.Stdio.eprintln(e.message())
+            return 1
+        }
+    }
+
+    // Children are never waited for; ignoring SIGCHLD lets the kernel reap them.
+    let _ = Mac.signal(SIGCHLD, 1)
+    let shell_path = std.sys.Env.var("SHELL") ?? ""
+    let live = make_live(make_shell(if shell_path.is_empty() { "/bin/bash" } else { shell_path }))
+    publish(live, config)
+    if !start_tap(live) {
+        std.sys.Stdio.eprintln("error starting the event tap: failed to create event tap")
+        std.sys.Stdio.eprintln(current_guidance())
+        return 1
+    }
+
+    let watcher = Watcher.new(config_path.clone(), DEBOUNCE_NS)
+    watcher.catch_signal(SIGINT)
+    watcher.catch_signal(SIGTERM)
+    let waker = Mac.descriptor_create(0, watcher.queue, 0, Mac.wake_callback(), 0)
+    let mode = Mac.default_mode().read()
+    Mac.loop_add(Mac.main_loop(), Mac.descriptor_source(0, waker, 0), mode)
+
+    loop {
+        // The wake callback fires once per enable.
+        Mac.descriptor_enable(waker, READ_CALLBACK)
+        let seconds = match watcher.remaining() {
+            .Some(ns) => ns.to_f64() / 1.0e9
+            .None => FOREVER
+        }
+        let _ = Mac.loop_run(mode, seconds, 0)
+        if watcher.poll() { break }
+        if watcher.take_change() {
+            try { publish(live, load(config_path, keys)?) } catch {
+                e => std.sys.Stdio.eprintln(e.message())
+            }
+        }
+    }
+    watcher.close()
+    0
+}
+
+/// `CFFileDescriptorCallBack`: hands control back to `run`, which reads the queue.
+@c_fn("skbd_wake")
+priv fn on_wake(_descriptor: u64, _callbacks: u64, _info: u64) {
+    provide { Mac } { Mac.loop_stop(Mac.main_loop()) }
+}
