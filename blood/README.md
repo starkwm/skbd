@@ -14,14 +14,14 @@ Grant the built executable Accessibility permission, as described in [getting st
 
 ## Code
 
-| File | Contents |
-| --- | --- |
-| `main.blood`, `cli.blood` | Startup, the run loop, and options |
-| `lexer.blood`, `parser.blood`, `modifiers.blood`, `keycodes.blood` | The configuration language |
-| `loader.blood`, `watcher.blood` | Reading configuration and watching it with `kqueue` |
-| `tap.blood`, `launcher.blood` | Matching key presses and starting commands |
-| `keyboard.blood`, `host.blood` | Keyboard layout, instance lock, and permission guidance |
-| `mac.blood` | Every C and Objective-C declaration |
+| File                                                               | Contents                                                |
+| ------------------------------------------------------------------ | ------------------------------------------------------- |
+| `main.blood`, `cli.blood`                                          | Startup, the run loop, and options                      |
+| `lexer.blood`, `parser.blood`, `modifiers.blood`, `keycodes.blood` | The configuration language                              |
+| `loader.blood`, `watcher.blood`                                    | Reading configuration and watching it with `kqueue`     |
+| `tap.blood`, `launcher.blood`                                      | Matching key presses and starting commands              |
+| `keyboard.blood`, `host.blood`                                     | Keyboard layout, instance lock, and permission guidance |
+| `mac.blood`                                                        | Every C and Objective-C declaration                     |
 
 The event tap callback and configuration reloads both run on the main thread. Commands start on a serial dispatch queue whose thread has no Blood runtime state, so `launch` in `launcher.blood` must only make C calls.
 
