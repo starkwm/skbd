@@ -4,6 +4,10 @@
 /// combining mark is one key.
 namespace skbd
 
+pub const NO_MODIFIERS: macos.keys.Modifiers = macos.keys.Modifiers { bits: 0 }
+/// `backtick` always means this key, whatever the layout types with it.
+priv const BACKTICK: u16 = 0x32
+
 @derive(Eq, Show)
 pub enum Token {
     Modifier { value: macos.keys.Modifiers },
@@ -103,10 +107,11 @@ pub fn Lexer.token(mut l: Lexer) -> Token {
 }
 
 priv fn word_token(word: str) -> Token {
-    if named_modifiers(word) is .Some(value) { return .Modifier { value } }
-    if named_key(word) is .Some(key) {
-        let implicit = if key.needs_fn { macos.keys.Modifiers { bits: macos.keys.FN } } else { NO_MODIFIERS }
-        return .Literal { code: key.code, implicit }
+    if macos.keyboard.modifier(word) is .Some(value) { return .Modifier { value } }
+    if word == "backtick" { return .Literal { code: BACKTICK.to_u32(), implicit: NO_MODIFIERS } }
+    if macos.keyboard.named(word) is .Some(key) {
+        let implicit = if macos.keyboard.sends_fn(key) { macos.keys.Modifiers { bits: macos.keys.FN } } else { NO_MODIFIERS }
+        return .Literal { code: key.to_u32(), implicit }
     }
     .Unknown
 }

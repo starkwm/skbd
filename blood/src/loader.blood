@@ -28,9 +28,9 @@ pub fn ConfigError.message(e: ConfigError) -> str {
     }
 }
 
-pub fn load(path: str, keys: KeyMap) -> Configuration needs { std.sys.Fs } fails { ConfigError } {
+pub fn load(path: str, layout: macos.keyboard.Layout) -> Configuration needs { std.sys.Fs } fails { ConfigError } {
     let source = try { load_source(path)? } catch { e => fail .Load { error: e } }
-    try { parse(source, keys)? } catch { e => fail .Parse { error: e } }
+    try { parse(source, layout)? } catch { e => fail .Parse { error: e } }
 }
 
 /// The text at `path`; a directory's files are joined with newlines in name order.

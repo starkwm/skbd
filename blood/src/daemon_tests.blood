@@ -3,20 +3,14 @@ namespace skbd
 
 priv const CMD_A: macos.hotkeys.Chord = macos.hotkeys.Chord { key: 0, modifiers: macos.keys.Modifiers { bits: macos.keys.LCMD } }
 
-fn a_key_map() -> KeyMap {
-    let keys = KeyMap.new()
-    keys.set("a", 0)
-    keys
-}
-
 /// Starts a daemon on `text`, saved at `path`.
-fn start_on(l: macos.loop.Loop, path: str, text: str) -> Daemon needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, std.sys.Fs, Mac } fails { std.sys.IoError, ConfigError, macos.hotkeys.Error, macos.loop.Error } {
+fn start_on(l: macos.loop.Loop, path: str, text: str) -> Daemon needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, macos.keyboard.Keyboard, std.sys.Fs, Mac } fails { std.sys.IoError, ConfigError, macos.hotkeys.Error, macos.loop.Error } {
     std.sys.write_text(path, text)?
-    Daemon.start(l, path.clone(), a_key_map(), Watcher.new(path.clone()), load(path, a_key_map())?)?
+    Daemon.start(l, path.clone(), Watcher.new(path.clone()), load(path, current_layout())?)?
 }
 
 /// Handles every waiting event and returns the commands to run, or `stop`.
-fn drain(mut d: Daemon, l: macos.loop.Loop) -> Vec<str> needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, std.sys.Fs, std.sys.Stdio, Mac } fails { macos.loop.Error } {
+fn drain(mut d: Daemon, l: macos.loop.Loop) -> Vec<str> needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, macos.keyboard.Keyboard, std.sys.Fs, std.sys.Stdio, Mac } fails { macos.loop.Error } {
     let ran: Vec<str> = []
     while macos.loop.MainLoop.next(l, .Some(0))? is .Some(event) {
         match d.handle(l, event) {
@@ -82,13 +76,36 @@ test "an edit takes effect once it settles, and a waiting press still runs its o
     }
 }
 
+test "shortcuts move with the keyboard layout, and stay when it lacks their key" {
+    provide { std.sys.Host, macos.fake.Mac, Mac } {
+        let t = std.r#test.TempDir.with_prefix("skbd")?
+        defer std.r#test.TempDir.close_quiet(move t)
+        let l = macos.loop.MainLoop.open()?
+        defer macos.loop.MainLoop.close(move l)
+        let d = start_on(l, "${t.path()}/skbdrc", "cmd - a: run")?
+        defer d.stop(l)
+        let moved = macos.hotkeys.Chord { key: 12, modifiers: CMD_A.modifiers }
+
+        macos.fake.Control.set_layout(macos.keyboard.Layout.new([macos.keyboard.Typed { key: 12, text: "a" }]))
+        assert drain(mut d, l)?.is_empty()
+        assert macos.fake.Control.press(CMD_A) == .Forward
+        assert macos.fake.Control.press(moved) == .Swallow
+        assert drain(mut d, l)? == ["run"]
+
+        macos.fake.Control.set_layout(macos.keyboard.Layout.new([macos.keyboard.Typed { key: 0, text: "ж" }]))
+        assert drain(mut d, l)?.is_empty()
+        assert macos.fake.Control.press(moved) == .Swallow
+        assert drain(mut d, l)? == ["run"]
+    }
+}
+
 test "without permission the daemon does not start" {
     provide { std.sys.Host, macos.fake.Mac, Mac } {
         macos.fake.Control.permit(false)
         let l = macos.loop.MainLoop.open()?
         defer macos.loop.MainLoop.close(move l)
         let started = try {
-            let d = Daemon.start(l, "/none", KeyMap.new(), Watcher.new("/none"), Configuration { hot_keys: [], blocked: [] })?
+            let d = Daemon.start(l, "/none", Watcher.new("/none"), Configuration { hot_keys: [], blocked: [] })?
             d.stop(l)
             true
         } catch {

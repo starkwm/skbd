@@ -32,7 +32,7 @@ priv fn absolute(path: str) -> str needs { std.sys.FsSys } {
 }
 
 /// Runs the daemon until SIGINT or SIGTERM. Returns the exit status.
-pub fn run(config_path: str, lock_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, macos.loop.MainLoop, macos.hotkeys.HotKeys, Mac, std.Unsafe } {
+pub fn run(config_path: str, lock_path: str) -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Stdio, macos.loop.MainLoop, macos.hotkeys.HotKeys, macos.keyboard.Keyboard, Mac, std.Unsafe } {
     let lock: std.os.Fd = try { acquire_lock(lock_path)? } catch {
         e => {
             std.sys.Stdio.eprintln(match e {
@@ -45,8 +45,7 @@ pub fn run(config_path: str, lock_path: str) -> u8 needs { std.sys.Fs, std.sys.E
     }
     defer std.sys.Fs.close_quiet(move lock)
 
-    let keys = KeyMap.current()
-    let config = try { load(config_path, keys)? } catch {
+    let config = try { load(config_path, current_layout())? } catch {
         e => {
             std.sys.Stdio.eprintln(e.message())
             return 1
@@ -61,7 +60,7 @@ pub fn run(config_path: str, lock_path: str) -> u8 needs { std.sys.Fs, std.sys.E
     watcher.catch_signal(SIGINT)
     watcher.catch_signal(SIGTERM)
 
-    try { serve(shell, config_path, move keys, move watcher, config)?; 0 } catch {
+    try { serve(shell, config_path, move watcher, config)?; 0 } catch {
         macos.hotkeys.Error.NotPermitted | macos.hotkeys.Error.TapFailed => {
             std.sys.Stdio.eprintln("error starting the event tap: failed to create event tap")
             std.sys.Stdio.eprintln(current_guidance())
@@ -74,10 +73,10 @@ pub fn run(config_path: str, lock_path: str) -> u8 needs { std.sys.Fs, std.sys.E
     }
 }
 
-priv fn serve(shell: u64, config_path: str, move keys: KeyMap, move watcher: Watcher, config: Configuration) needs { std.sys.Fs, std.sys.Stdio, macos.loop.MainLoop, macos.hotkeys.HotKeys, Mac, std.Unsafe } fails { macos.loop.Error, macos.hotkeys.Error } {
+priv fn serve(shell: u64, config_path: str, move watcher: Watcher, config: Configuration) needs { std.sys.Fs, std.sys.Stdio, macos.loop.MainLoop, macos.hotkeys.HotKeys, macos.keyboard.Keyboard, Mac, std.Unsafe } fails { macos.loop.Error, macos.hotkeys.Error } {
     let l = macos.loop.MainLoop.open()?
     defer macos.loop.MainLoop.close(move l)
-    let d = Daemon.start(l, config_path.clone(), move keys, move watcher, config)?
+    let d = Daemon.start(l, config_path.clone(), move watcher, config)?
     defer d.stop(l)
     loop {
         let .Some(event) = macos.loop.MainLoop.next(l, .None)? else { continue }

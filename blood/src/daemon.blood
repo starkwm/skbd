@@ -1,5 +1,5 @@
-/// What the daemon does with each event: presses run commands, and configuration changes replace
-/// the bindings.
+/// What the daemon does with each event: presses run commands, and changes to the
+/// configuration or the keyboard layout replace the bindings.
 namespace skbd
 
 priv const DEBOUNCE_NS: u64 = 200_000_000
@@ -11,7 +11,6 @@ priv struct Commands { first: u64, items: Vec<str> }
 
 pub struct Daemon {
     priv config_path: str,
-    priv keys: KeyMap,
     priv watcher: Watcher,
     priv current: Commands,
     /// A press can still be waiting when a reload replaces its binding, so ids are never reused
@@ -19,13 +18,19 @@ pub struct Daemon {
     priv previous: Commands,
 }
 
+/// The keyboard layout, or an empty one when macOS offers none, so only named keys and codes work.
+pub fn current_layout() -> macos.keyboard.Layout needs { macos.keyboard.Keyboard } {
+    try { macos.keyboard.Keyboard.layout()? } catch {
+        macos.keyboard.Error.NotMainThread | macos.keyboard.Error.NoLayout => macos.keyboard.Layout.new([])
+    }
+}
+
 pub enum Action { Continue, Run { command: str }, Stop }
 
-/// Binds `config` and watches for changes to the file it came from.
-pub fn Daemon.start(l: macos.loop.Loop, move config_path: str, move keys: KeyMap, move watcher: Watcher, config: Configuration) -> Daemon needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, Mac } fails { macos.hotkeys.Error, macos.loop.Error } {
+/// Binds `config`, and watches the file it came from and the keyboard layout.
+pub fn Daemon.start(l: macos.loop.Loop, move config_path: str, move watcher: Watcher, config: Configuration) -> Daemon needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, macos.keyboard.Keyboard, Mac } fails { macos.hotkeys.Error, macos.loop.Error } {
     let d = Daemon {
         config_path: move config_path
-        keys: move keys
         watcher: move watcher
         current: Commands { first: 0, items: [] }
         previous: Commands { first: 0, items: [] }
@@ -33,6 +38,7 @@ pub fn Daemon.start(l: macos.loop.Loop, move config_path: str, move keys: KeyMap
     errdefer d.watcher.close()
     d.bind(l, config)?
     macos.loop.MainLoop.watch(l, d.watcher.queue)?
+    macos.keyboard.Keyboard.observe_layout(l)
     d
 }
 
@@ -41,7 +47,7 @@ pub fn Daemon.stop(move d: Daemon, l: macos.loop.Loop) needs { macos.loop.MainLo
     d.watcher.close()
 }
 
-pub fn Daemon.handle(mut d: Daemon, l: macos.loop.Loop, event: macos.loop.Event) -> Action needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, std.sys.Fs, std.sys.Stdio, Mac } {
+pub fn Daemon.handle(mut d: Daemon, l: macos.loop.Loop, event: macos.loop.Event) -> Action needs { macos.loop.MainLoop, macos.hotkeys.HotKeys, macos.keyboard.Keyboard, std.sys.Fs, std.sys.Stdio, Mac } {
     match event {
         .Hotkey(hit) => {
             let .Some(command) = d.command(hit.id) else { return .Continue }
@@ -53,16 +59,16 @@ pub fn Daemon.handle(mut d: Daemon, l: macos.loop.Loop, event: macos.loop.Event)
             if woke.signalled { return .Stop }
             if woke.changed { macos.loop.MainLoop.after(l, RELOAD, DEBOUNCE_NS) }
         }
-        .Timer(_) => d.reload(l)
+        .Timer(_) | .LayoutChanged => d.reload(l)
         .App(_) => {}
     }
     .Continue
 }
 
 /// Watches are renewed first, so an edit made while this reads raises a new change.
-priv fn Daemon.reload(mut d: Daemon, l: macos.loop.Loop) needs { macos.hotkeys.HotKeys, std.sys.Fs, std.sys.Stdio, Mac } {
+priv fn Daemon.reload(mut d: Daemon, l: macos.loop.Loop) needs { macos.hotkeys.HotKeys, macos.keyboard.Keyboard, std.sys.Fs, std.sys.Stdio, Mac } {
     d.watcher.renew()
-    let config = try { load(d.config_path, d.keys)? } catch {
+    let config = try { load(d.config_path, current_layout())? } catch {
         e => {
             std.sys.Stdio.eprintln(e.message())
             return
