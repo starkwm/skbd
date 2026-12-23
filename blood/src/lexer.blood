@@ -6,10 +6,10 @@ namespace skbd
 
 @derive(Eq, Show)
 pub enum Token {
-    Modifier { value: Modifiers },
+    Modifier { value: macos.keys.Modifiers },
     Key { text: str },
     KeyHex { text: str },
-    Literal { code: u32, implicit: Modifiers },
+    Literal { code: u32, implicit: macos.keys.Modifiers },
     Command { text: str },
     Arrow { text: str },
     Plus,
@@ -103,9 +103,9 @@ pub fn Lexer.token(mut l: Lexer) -> Token {
 }
 
 priv fn word_token(word: str) -> Token {
-    if Modifiers.named(word) is .Some(value) { return .Modifier { value } }
+    if named_modifiers(word) is .Some(value) { return .Modifier { value } }
     if named_key(word) is .Some(key) {
-        let implicit = if key.needs_fn { Modifiers { bits: FN } } else { Modifiers.none() }
+        let implicit = if key.needs_fn { macos.keys.Modifiers { bits: macos.keys.FN } } else { NO_MODIFIERS }
         return .Literal { code: key.code, implicit }
     }
     .Unknown

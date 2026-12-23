@@ -52,15 +52,15 @@ pub fn make_shell(shell_path: str) -> u64 needs { Mac, std.Unsafe } {
     shell
 }
 
-/// Queues the C string at `command`, which is copied before this returns.
-pub fn launch_soon(shell: u64, command: u64) needs { Mac, std.Unsafe } {
+/// Queues `command`.
+pub fn launch_soon(shell: u64, command: str) needs { Mac, std.Unsafe } {
     let shared = std.ffi.Ptr.from_raw<Shell>(shell).read()
     let job = Mac.calloc(1, std.mem.size_of<Job>())
     std.ffi.MutPtr.from_raw<Job>(job).write(Job {
         shell
         path: shared.path
         option: shared.option
-        command: Mac.strdup_at(command)
+        command: c_copy(command)
         end: 0
     })
     Mac.queue_async(shared.queue, job, Mac.launch_work())
