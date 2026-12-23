@@ -12,3 +12,19 @@ permissions:
 jobs:
   lint-and-test:
     uses: starkwm/workflows/.github/workflows/lint-and-test.yml@fb41a4e2c943e782f0f0cc791a920679b415b101
+
+  # `blood lint` is left out: it fails on functions reached only through C callbacks.
+  blood:
+    name: Check and test Blood port
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: blood
+    steps:
+      - uses: actions/checkout@v6
+      - name: Set up Blood
+        uses: starkwm/workflows/.github/actions/setup-blood@35ac98a372c1267cd707c4bfd63708afb6d79992
+      - name: Check
+        run: blood check
+      - name: Test
+        run: blood test
